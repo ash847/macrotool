@@ -169,12 +169,12 @@ class StructureEvidence(EvidenceStamp):
     label: str
     legs: tuple[PricedLeg, ...]
     barrier: float | None = None
-    premium: Money = Field(description="Net premium; positive = PM pays (net debit).")
+    premium: Money | None = Field(description="Net premium at the notional; positive = PM pays. None when unsized.")
     premium_pct: float = Field(description="Net premium as % of base-currency notional.")
     quoted_premium_pct: float | None = Field(default=None, description="Echo of a dealer quote, if one was given.")
     is_zero_cost: bool
-    notional: Money
-    notional_basis: Literal["fixed_loss", "kelly", "fixed_by_request", "capped"]
+    notional: Money | None = Field(description="None when the trade cannot be sized (no target → no loss budget).")
+    notional_basis: Literal["fixed_loss", "kelly", "fixed_by_request", "capped", "unsized"]
     sizing_note: str = Field(description="How the notional was set, including any fallback.")
     kelly_f_star: float | None = Field(default=None, description="Full-Kelly notional multiple x*. Kelly only.")
     kelly_risk_pct: float | None = Field(default=None, description="f*·max_loss_pct, share of W. Kelly only.")

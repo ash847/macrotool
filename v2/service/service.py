@@ -1,0 +1,465 @@
+"""MacroTool V2 application service (plan §5): validates requests, resolves context,
+enforces ownership and versioning, and calls the engine facade.
+
+Stage 2 scope: ``price_structure`` and ``compare_structures`` are complete.
+``prepare_analysis`` is deterministic only — it builds and versions the context,
+validates it against the engine and asks the questions the service itself must
+ask (missing view, direction conflict). The private elicitation layer (Stage 3)
+adds the specialist questions. ``assess_trade`` returns ``unsupported`` until
+Stage 3.
+
+The MCP adapter (Stage 4) is a thin translation over these methods; tests call
+them directly, so both paths give the same analytical output.
+"""
+
+from __future__ import annotations
+
+import uuid
+from datetime import datetime, timedelta, timezone
+from typing import Callable
+
+from v2 import CONTRACTS_VERSION
+from v2.contracts.common import ContextMismatch, ContextRef, Notice, Versions
+from v2.contracts.context import (
+    AnalysisContext,
+    AnalysisInputs,
+    Owner,
+    PmView,
+    pricing_key_for,
+)
+from v2.contracts.elicitation import AnswerOption, ElicitationState, Question
+from v2.contracts.tools import (
+    AssessTradeRequest,
+    AssessTradeResult,
+    Budget,
+    CompareStructuresRequest,
+    CompareStructuresResult,
+    PrepareAnalysisRequest,
+    PrepareAnalysisResult,
+    PriceStructureRequest,
+    PriceStructureResult,
+)
+from v2.engine.config import ConfigProvider
+from v2.engine.facade import EngineFacade, ResolvedTrade, Stamp, Unsupported
+from v2.engine.market import MarketData, engine_version
+
+SERVICE_VERSION = "2.0.0-stage2"
+
+# Notice codes that mean "ask the PM", not "cannot be done".
+_ASK_CODES = {"DIRECTION_CONFLICT"}
+
+
+class _Refused(Exception):
+    """Selection failed before any analysis: carries the envelope fields to return."""
+
+    def __init__(self, status, notices=(), mismatches=(), context=None):
+        self.status, self.notices, self.mismatches, self.context = status, tuple(notices), tuple(mismatches), context
+
+
+class MacroToolService:
+    def __init__(self, market: MarketData, config: ConfigProvider, store=None, *,
+                 clock: Callable[[], datetime] | None = None, new_id: Callable[[str], str] | None = None):
+        from v2.service.store import InMemoryStore
+
+        self.market = market
+        self.config = config
+        self.store = store or InMemoryStore()
+        self._clock = clock or (lambda: datetime.now(timezone.utc))
+        self._new_id = new_id or (lambda prefix: f"{prefix}-{uuid.uuid4().hex[:12]}")
+
+    # ------------------------------------------------------------ shared bits
+
+    def _versions(self, bundle) -> Versions:
+        return Versions(service=SERVICE_VERSION, contracts=CONTRACTS_VERSION, engine=engine_version(),
+                        engine_config=bundle.version, snapshot_id=self.market.ref.snapshot_id)
+
+    def _select(self, req, caller: Owner):
+        """→ (inputs, stamp, context|None, field_sources). Raises _Refused."""
+        ctx = None
+        if req.context is not None:
+            ctx = self._get(req.context, caller)
+            latest = self.store.latest_version(ctx.context_id, caller)
+            mismatches = []
+            if latest != ctx.version:
+                mismatches.append(ContextMismatch(field="version", held=str(latest), restated=str(ctx.version)))
+            if ctx.snapshot.snapshot_id != self.market.ref.snapshot_id:
+                raise _Refused("needs_input", [Notice(
+                    code="SNAPSHOT_UPDATED", severity="warning",
+                    message="Market data has changed since this context was built; call prepare_analysis "
+                            "with the context to refresh it before analysing.")], context=ctx)
+            if req.inputs is not None:
+                mismatches += _diff_inputs(ctx.inputs, req.inputs)
+            if req.restatement is not None:
+                mismatches += _diff_restatement(ctx.inputs.view, req.restatement)
+            if mismatches:
+                raise _Refused("needs_input", [Notice(
+                    code="CONTEXT_MISMATCH", severity="warning",
+                    message="The trade as restated differs from the stored context; ask the PM which is right.")],
+                    mismatches=_one_per_field(mismatches), context=ctx)
+            return ctx.inputs, Stamp(ctx.context_id, ctx.version, ctx.pricing_key()), ctx, ctx.field_sources
+        inputs = req.inputs
+        sources = {"view": "host_inline", "objectives": "host_inline", "risk": "host_inline"}
+        return inputs, Stamp(None, None, pricing_key_for(self.market.ref.snapshot_id, inputs)), None, sources
+
+    def _get(self, ref: ContextRef, caller: Owner) -> AnalysisContext:
+        from v2.service.store import ContextNotFound
+
+        try:
+            return self.store.get_context(ref.context_id, ref.version, caller)
+        except ContextNotFound:
+            raise _Refused("failed", [Notice(code="CONTEXT_NOT_FOUND", severity="error",
+                                             message="No such analysis context for this user.")])
+
+    def _resolve(self, facade: EngineFacade, inputs: AnalysisInputs, sources) -> ResolvedTrade:
+        try:
+            return facade.resolve(inputs, sources)
+        except Unsupported as e:
+            raise _Refused("needs_input" if e.code in _ASK_CODES else "unsupported",
+                           [Notice(code=e.code, severity="error", message=e.message)])
+
+    @staticmethod
+    def _ctx_fields(ctx, stamp):
+        if ctx is not None:
+            return dict(context_id=ctx.context_id, context_version=ctx.version)
+        return dict(context_id=stamp.context_id if stamp else None,
+                    context_version=stamp.context_version if stamp else None)
+
+    # -------------------------------------------------------- price_structure
+
+    def price_structure(self, req: PriceStructureRequest, caller: Owner) -> PriceStructureResult:
+        bundle = self.config.current()
+        request_id = self._new_id("req")
+        stamp = ctx = None
+        try:
+            inputs, stamp, ctx, sources = self._select(req, caller)
+            facade = EngineFacade(self.market, bundle)
+            trade = self._resolve(facade, inputs, sources)
+            try:
+                evidence, _cells, notices = facade.price(trade, req.structure, stamp)
+            except Unsupported as e:
+                raise _Refused("unsupported", [*trade.notices,
+                                               Notice(code=e.code, severity="error", message=e.message)])
+            self.store.put_evidence(caller, evidence)
+            return PriceStructureResult(
+                request_id=request_id, status="complete", versions=self._versions(bundle),
+                assumptions=tuple(trade.assumptions), notices=(*trade.notices, *notices),
+                resolved_view=trade.resolved_view, market=facade.market_evidence(trade, stamp),
+                evidence=evidence, **self._ctx_fields(ctx, stamp),
+            )
+        except _Refused as r:
+            return PriceStructureResult(
+                request_id=request_id, status=r.status, versions=self._versions(bundle),
+                notices=r.notices, mismatches=r.mismatches, **self._ctx_fields(r.context or ctx, stamp),
+            )
+
+    # ----------------------------------------------------- compare_structures
+
+    def compare_structures(self, req: CompareStructuresRequest, caller: Owner) -> CompareStructuresResult:
+        bundle = self.config.current()
+        request_id = self._new_id("req")
+        stamp = ctx = None
+        try:
+            inputs, stamp, ctx, sources = self._select(req, caller)
+            facade = EngineFacade(self.market, bundle)
+            trade = self._resolve(facade, inputs, sources)
+            try:
+                scenarios, candidates, exclusions, basis, notices = facade.compare(
+                    trade, req.candidates, include_vanilla=req.include_vanilla,
+                    engine_alternatives=req.engine_alternatives, stamp=stamp,
+                )
+            except Unsupported as e:
+                raise _Refused("unsupported", [*trade.notices,
+                                               Notice(code=e.code, severity="error", message=e.message)])
+            for c in candidates:
+                self.store.put_evidence(caller, c.structure)
+            self.store.put_evidence(caller, scenarios)
+            failed_request = any(n.severity == "error" for n in notices)
+            return CompareStructuresResult(
+                request_id=request_id, status="partial" if failed_request else "complete",
+                versions=self._versions(bundle), assumptions=tuple(trade.assumptions),
+                notices=(*trade.notices, *notices), resolved_view=trade.resolved_view,
+                market=facade.market_evidence(trade, stamp), scenarios=scenarios,
+                candidates=tuple(candidates), exclusions=tuple(exclusions), alternatives_basis=basis,
+                **self._ctx_fields(ctx, stamp),
+            )
+        except _Refused as r:
+            return CompareStructuresResult(
+                request_id=request_id, status=r.status, versions=self._versions(bundle),
+                notices=r.notices, mismatches=r.mismatches, **self._ctx_fields(r.context or ctx, stamp),
+            )
+
+    # ---------------------------------------------------------- assess_trade
+
+    def assess_trade(self, req: AssessTradeRequest, caller: Owner) -> AssessTradeResult:
+        bundle = self.config.current()
+        return AssessTradeResult(
+            request_id=self._new_id("req"), context_id=req.context.context_id if req.context else None,
+            context_version=req.context.version if req.context else None, status="unsupported",
+            versions=self._versions(bundle), assessment_id=self._new_id("as"), assessment_key="",
+            notices=(Notice(code="NOT_YET_AVAILABLE", severity="error",
+                            message="Specialist assessment arrives in Stage 3."),),
+            budget=Budget(model_calls=0, engine_calls=0, model_call_limit=0, engine_call_limit=0),
+        )
+
+    # ------------------------------------------------------- prepare_analysis
+
+    def prepare_analysis(self, req: PrepareAnalysisRequest, caller: Owner) -> PrepareAnalysisResult:
+        bundle = self.config.current()
+        request_id = self._new_id("req")
+        envelope = dict(request_id=request_id, versions=self._versions(bundle),
+                        supported_pairs=self.market.pairs)
+        prev = None
+        try:
+            if req.context is not None:
+                prev = self._get(req.context, caller)
+            inputs, sources, notices, issue = self._apply_updates(prev, req, caller)
+        except _Refused as r:
+            return PrepareAnalysisResult(status=r.status, readiness="unsupported", notices=r.notices,
+                                         context_id=req.context.context_id if req.context else None,
+                                         context_version=req.context.version if req.context else None, **envelope)
+
+        facade = EngineFacade(self.market, bundle)
+        new_context, derived = False, None
+        if prev is not None and prev.inputs.view is not None and inputs.view is not None \
+                and _idea(facade, prev.inputs) is not None and _idea(facade, inputs) is not None \
+                and (prev.inputs.view.pair != inputs.view.pair or _idea(facade, prev.inputs) != _idea(facade, inputs)):
+            new_context, derived = True, ContextRef(context_id=prev.context_id, version=prev.version)
+
+        unchanged = (prev is not None and not new_context and inputs == prev.inputs and not req.answers
+                     and prev.snapshot.snapshot_id == self.market.ref.snapshot_id)
+        if unchanged:
+            ctx = prev
+        elif prev is None or new_context:
+            ctx = AnalysisContext(
+                context_id=self._new_id("ctx"), version=1, derived_from=derived, owner=caller,
+                created_at=self._clock(), snapshot=self.market.ref, inputs=inputs, field_sources=sources,
+                answers=tuple(req.answers),
+            )
+            self.store.add_context(ctx)
+        else:
+            ctx = AnalysisContext.model_validate({
+                **prev.revise(new_version=self.store.next_version(prev.context_id), created_at=self._clock(),
+                              inputs=inputs, answers=(*prev.answers, *req.answers),
+                              field_sources=sources).model_dump(),
+                "snapshot": self.market.ref.model_dump(),
+            })
+            self.store.add_context(ctx)
+            if prev.snapshot.snapshot_id != self.market.ref.snapshot_id:
+                notices.append(Notice(code="SNAPSHOT_UPDATED", severity="info",
+                                      message="Re-based on the latest market data."))
+
+        common = dict(context_id=ctx.context_id, context_version=ctx.version, new_context=new_context,
+                      derived_from=derived, **envelope)
+        if issue is None:
+            try:
+                trade = facade.resolve(ctx.inputs, ctx.field_sources)
+            except Unsupported as e:
+                if e.code == "DIRECTION_CONFLICT":
+                    issue = "direction_conflict"
+                else:
+                    return PrepareAnalysisResult(status="unsupported", readiness="unsupported",
+                                                 notices=(*notices, Notice(code=e.code, severity="error",
+                                                                           message=e.message)), **common)
+        if issue is not None:
+            question = _QUESTIONS[issue](ctx)
+            self.store.put_elicitation(ElicitationState(context_id=ctx.context_id, version=ctx.version,
+                                                        questions=(question,)))
+            return PrepareAnalysisResult(status="needs_input", readiness="blocked", notices=tuple(notices),
+                                         questions=(question.for_host(),),
+                                         unresolved=(question.reason,), **common)
+
+        stamp = Stamp(ctx.context_id, ctx.version, ctx.pricing_key())
+        defaults = tuple(a for a in trade.assumptions if a.source == "default")
+        return PrepareAnalysisResult(
+            status="complete", readiness="ready_with_defaults" if defaults else "ready",
+            assumptions=tuple(trade.assumptions), safe_defaults=defaults,
+            notices=(*notices, *trade.notices), resolved_view=trade.resolved_view,
+            market=facade.market_evidence(trade, stamp), context_summary=_summary(trade), **common,
+        )
+
+    def _apply_updates(self, prev, req: PrepareAnalysisRequest, caller):
+        """Merge partial updates and answers into the previous inputs.
+
+        → (inputs, field_sources, notices, open_issue | None)."""
+        base = prev.inputs if prev is not None else AnalysisInputs()
+        sources = dict(prev.field_sources) if prev is not None else {}
+        notices: list[Notice] = []
+        issue = None
+
+        view = base.view.model_dump() if base.view is not None else {}
+        vc = req.view_change.model_dump(exclude_none=True) if req.view_change else {}
+        if "horizon_days" in vc:
+            vc["expiry"] = self.market.ref.as_of + timedelta(days=vc.pop("horizon_days"))
+        if "target" in vc and "stated_direction" not in vc and vc["target"].get("direction"):
+            view.pop("stated_direction", None)  # a target that carries its direction replaces the old wording
+        view.update(vc)
+        for key in vc:
+            sources[f"view.{key}"] = "host_inline"
+
+        # Answers to the service's own questions.
+        state = self.store.get_elicitation(prev.context_id, prev.version, caller) if prev is not None else None
+        asked = {q.question_id: q for q in (state.questions if state else ())}
+        for answer in req.answers:
+            q = asked.get(answer.question_id)
+            if q is None:
+                notices.append(Notice(code="UNKNOWN_QUESTION", message=f"No open question '{answer.question_id}'.",
+                                      refers_to=(answer.question_id,)))
+            elif q.issue == "direction_conflict" and answer.option_id == "keep_level":
+                view.pop("stated_direction", None)
+                sources["view.stated_direction"] = "pm_confirmed"
+            elif q.issue == "direction_conflict" and answer.option_id == "keep_direction" and "target" not in vc:
+                issue = "new_target"
+
+        new_view = None
+        if view:
+            if not {"pair", "expiry", "target"} <= set(view):
+                issue = issue or "view"
+            else:
+                try:
+                    new_view = PmView.model_validate(view)
+                except ValueError as e:
+                    raise _Refused("unsupported", [Notice(code="INVALID_VIEW", severity="error", message=str(e))])
+        elif prev is None or base.view is None:
+            issue = issue or "view"
+
+        objectives = base.objectives.model_dump()
+        if req.objectives:
+            upd = req.objectives.model_dump(exclude_none=True)
+            objectives.update(upd)
+            sources.update({f"objectives.{k}": "host_inline" for k in upd})
+        risk = base.risk.model_dump()
+        if req.risk:
+            upd = req.risk.model_dump(exclude_none=True, exclude={"clear_distribution"})
+            risk.update(upd)
+            sources.update({f"risk.{k}": "host_inline" for k in upd})
+            if req.risk.clear_distribution:
+                risk["distribution"] = None
+        dist = risk.get("distribution")
+        if dist and new_view is not None and (dist["pair"], dist["expiry"]) != (new_view.pair, new_view.expiry):
+            if req.risk and req.risk.distribution is not None:
+                raise _Refused("unsupported", [Notice(
+                    code="KELLY_DISTRIBUTION_MISMATCH", severity="error",
+                    message="The distribution given is for a different pair or expiry than the view.")])
+            risk["distribution"] = None
+            notices.append(Notice(
+                code="KELLY_DISTRIBUTION_DROPPED", severity="warning",
+                message=(f"The stated distribution was for {dist['pair']} expiring {dist['expiry']:%d-%b-%y}; "
+                         f"it does not carry over to this trade, so a new one is needed for Kelly sizing."),
+            ))
+        try:
+            inputs = AnalysisInputs.model_validate({"view": new_view.model_dump() if new_view else None,
+                                                    "objectives": objectives, "risk": risk})
+        except ValueError as e:
+            raise _Refused("unsupported", [Notice(code="INVALID_INPUTS", severity="error", message=str(e))])
+        return inputs, sources, notices, issue
+
+
+# --- deterministic questions the service itself asks -----------------------------
+
+
+def _q_view(ctx) -> Question:
+    return Question(
+        question_id="q-view", issue="view", priority=1, blocking=True,
+        wording="Which currency pair, expiry date and target level (or just the direction) do you have in mind?",
+        reason="Nothing can be priced until the pair, expiry and target are known.",
+        answer_kind="context_field", context_field="view_change",
+        decision_consequence="Defines the trade.",
+    )
+
+
+def _q_direction(ctx) -> Question:
+    view = ctx.inputs.view
+    return Question(
+        question_id="q-direction", issue="direction_conflict", priority=1, blocking=True,
+        wording=(f"You said {view.pair} would go {'up' if view.stated_direction == 'base_higher' else 'down'}, "
+                 f"but the target is on the other side of today's spot. Which is right?"),
+        reason="The direction decides whether calls or puts are used.",
+        answer_kind="choice",
+        options=(AnswerOption(option_id="keep_level", label="The target level is right"),
+                 AnswerOption(option_id="keep_direction", label="The direction is right; I'll give a new target")),
+        decision_consequence="Flips every structure between calls and puts.",
+    )
+
+
+def _q_new_target(ctx) -> Question:
+    return Question(
+        question_id="q-target", issue="new_target", priority=1, blocking=True,
+        wording="What target level goes with that direction?",
+        reason="The current target contradicts the direction you confirmed.",
+        answer_kind="context_field", context_field="view_change.target",
+        decision_consequence="Sets the target.",
+    )
+
+
+_QUESTIONS = {"view": _q_view, "direction_conflict": _q_direction, "new_target": _q_new_target}
+
+
+def _idea(facade: EngineFacade, inputs: AnalysisInputs) -> str | None:
+    """The idea's direction (pair + direction = one idea). Forward-relative when resolvable."""
+    try:
+        return facade.resolve(inputs).direction
+    except Unsupported:
+        view = inputs.view
+        return view.stated_direction or getattr(view.target, "direction", None) if view else None
+
+
+def _summary(trade: ResolvedTrade) -> str:
+    rv, inputs = trade.resolved_view, trade.inputs
+    obj, risk = inputs.objectives, inputs.risk
+    move = "higher" if rv.direction == "base_higher" else "lower"
+    target = f"to {rv.target_level:.6g}" if rv.target_level is not None else "(no target level)"
+    tails = {"none": "no tail restriction", "lower_spot": "no open tail if spot falls",
+             "higher_spot": "no open tail if spot rises", "both": "no open tail on either side",
+             "against_view": "no open tail against the view", "with_view": "no open tail with the view"}
+    sizing = ("fractional Kelly on your stated distribution" if trade.sizing_spec is not None
+              else f"a fixed loss budget (reward:risk {trade.target_rr:.3g})")
+    return (f"{rv.pair} {move} {target} by {rv.expiry:%d %b %Y}, priced with "
+            f"{rv.option_side}s against the forward. Objective: {obj.primary_objective.lower()}; "
+            f"structures: {obj.structure_constraint.lower()}; {tails[obj.tail_constraint]}; "
+            f"management: {obj.trade_management.lower()}. Sized to {sizing}.")
+
+
+# --- mismatch helpers ---------------------------------------------------------------
+
+
+def _flat(inputs: AnalysisInputs) -> dict[str, object]:
+    dump = inputs.model_dump(mode="json")
+    out = {}
+    for section in ("objectives", "risk"):
+        for k, v in dump[section].items():
+            out[f"{section}.{k}"] = v
+    for k, v in (dump["view"] or {}).items():
+        out[f"view.{k}"] = v
+    return out
+
+
+def _diff_inputs(held: AnalysisInputs, restated: AnalysisInputs) -> list[ContextMismatch]:
+    a, b = _flat(held), _flat(restated)
+    return [ContextMismatch(field=k, held=_txt(a.get(k)), restated=_txt(b.get(k)))
+            for k in sorted(set(a) | set(b)) if a.get(k) != b.get(k)]
+
+
+def _diff_restatement(view: PmView | None, r) -> list[ContextMismatch]:
+    held = view.model_dump(mode="json") if view else {}
+    out = []
+    for k, v in r.model_dump(mode="json", exclude_none=True).items():
+        if held.get(k) != v:
+            out.append(ContextMismatch(field=f"view.{k}", held=_txt(held.get(k)), restated=_txt(v)))
+    return out
+
+
+def _one_per_field(mismatches):
+    seen, out = set(), []
+    for m in mismatches:
+        if m.field not in seen:
+            seen.add(m.field)
+            out.append(m)
+    return out
+
+
+def _txt(v) -> str:
+    if v is None:
+        return "not set"
+    if isinstance(v, dict):
+        return ", ".join(f"{k}={_txt(x)}" for k, x in v.items())
+    return str(v)

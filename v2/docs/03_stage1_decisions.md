@@ -65,7 +65,7 @@ The contract rejects a `fact` point that cites no evidence, and any statement th
 
 **5. Follow-up:** "What if I make it May?" → `prepare_analysis` with `view_change: {"expiry": "2027-05-21"}` only; every other input is unchanged. MacroTool creates version 3. Version 2's prices carry a different `pricing_key`, so they are not current for version 3. A February Kelly distribution is rejected rather than reused for May.
 
-"Actually, go back to February" → version 4, branched from version 2. Its `pricing_key` equals version 2's, so the February prices are current again without repricing. "Make it USDMXN instead" → a new context (`new_context: true`, `derived_from` the old one), not a version.
+"Actually, go back to February" (sent against version 3) → version 4. Its `pricing_key` equals version 2's, so the February prices and evidence IDs are current again. Referring back to version 2 directly once version 3 exists is reported as a `version` mismatch rather than used silently. "Make it USDMXN instead" → a new context (`new_context: true`, `derived_from` the old one), not a version.
 
 ---
 

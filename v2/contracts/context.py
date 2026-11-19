@@ -108,8 +108,9 @@ class PmView(Frozen):
         default=None,
         description=(
             "Direction the PM said in words ('BRL weakens'), kept even when the target is a level. "
-            "If it disagrees with the direction the level implies against the forward, the service "
-            "asks rather than picking one (notice DIRECTION_CONFLICT)."
+            "If the level contradicts it against SPOT, the service asks rather than picking one "
+            "(DIRECTION_CONFLICT). A level between spot and the forward is not a conflict: it is "
+            "priced forward-relative and flagged (TARGET_BETWEEN_SPOT_AND_FORWARD)."
         ),
     )
     expected_path: ExpectedPath = "unspecified"
@@ -141,15 +142,17 @@ class StatedDistribution(Frozen):
 
     pair: str = Field(pattern=r"^[A-Z]{6}$")
     expiry: date
-    bins: tuple[float, ...] = Field(min_length=2, description="Spot bin edges at expiry, ascending.")
-    probs: tuple[float, ...] = Field(min_length=1)
+    levels: tuple[float, ...] = Field(
+        min_length=2, description="Spot levels at expiry, ascending. Each carries the probability at the same index."
+    )
+    probs: tuple[float, ...] = Field(min_length=2, description="Probability mass at each level (the engine's format).")
 
     @model_validator(mode="after")
     def _shape(self):
-        if len(self.probs) != len(self.bins) - 1:
-            raise ValueError("need one probability per bin (len(probs) == len(bins) - 1)")
-        if any(b2 <= b1 for b1, b2 in zip(self.bins, self.bins[1:])):
-            raise ValueError("bin edges must be strictly ascending")
+        if len(self.probs) != len(self.levels):
+            raise ValueError("need one probability per level")
+        if any(l <= 0 for l in self.levels) or any(b <= a for a, b in zip(self.levels, self.levels[1:])):
+            raise ValueError("levels must be positive and strictly ascending")
         if any(p < 0 for p in self.probs) or abs(sum(self.probs) - 1.0) > 1e-6:
             raise ValueError("probabilities must be non-negative and sum to 1")
         return self
@@ -286,14 +289,7 @@ class AnalysisContext(Frozen):
     # Fingerprints decide whether stored evidence still applies to this version.
     def pricing_key(self) -> str:
         """Inputs that change prices, scenarios, eligibility or sizing."""
-        view = self.inputs.view
-        material = {
-            "snapshot": self.snapshot.snapshot_id,
-            "view": None if view is None else view.model_dump(mode="json", exclude={"expected_path", "conviction"}),
-            "objectives": self.inputs.objectives.model_dump(mode="json"),
-            "risk": self.inputs.risk.model_dump(mode="json"),
-        }
-        return _digest(material)
+        return pricing_key_for(self.snapshot.snapshot_id, self.inputs)
 
     def assessment_key(self) -> str:
         """Everything an assessment may depend on, including path, conviction and answers."""
@@ -330,6 +326,18 @@ class AnalysisContext(Frozen):
             "answers": [a.model_dump() for a in (self.answers if answers is None else answers)],
             "field_sources": self.field_sources if field_sources is None else field_sources,
         })
+
+
+def pricing_key_for(snapshot_id: str, inputs: AnalysisInputs) -> str:
+    """The pricing fingerprint of inputs on a snapshot — the same for a stored context
+    and for the same inputs sent inline, so their evidence is interchangeable."""
+    view = inputs.view
+    return _digest({
+        "snapshot": snapshot_id,
+        "view": None if view is None else view.model_dump(mode="json", exclude={"expected_path", "conviction"}),
+        "objectives": inputs.objectives.model_dump(mode="json"),
+        "risk": inputs.risk.model_dump(mode="json"),
+    })
 
 
 def _digest(obj) -> str:

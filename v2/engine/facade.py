@@ -1,0 +1,721 @@
+"""The engine facade: typed V2 inputs in, V2 evidence out, numbers from the shared engine.
+
+Three operations, all deterministic and all run under one pinned config bundle:
+
+* ``resolve(inputs)`` — turn the PM's view and assumptions into the engine's
+  market state, target, loss budget, sizing regime and scenario frame.
+* ``price(trade, spec)`` — price one explicitly specified structure, with its
+  P&L across the shared scenario grid when the view has a target.
+* ``compare(trade, specs, …)`` — the PM's structures, a vanilla reference and the
+  engine's own alternatives, all on the same scenarios and weights, ranked by
+  scenario-weighted P&L.
+
+Pricing and comparison do not need a ranked standard pack (plan §3); only the
+engine-alternatives step runs the structure selector. Every slice of the chain is
+the agent's own calculation modules (imported read-only) or a step-for-step copy
+in ``pack_steps``, so the numbers match the agent's (guarded by v2 parity tests).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import math
+from dataclasses import dataclass, field
+from typing import Mapping
+
+from v2.engine.config import ConfigBundle, pinned_config
+
+from v2.contracts.common import Assumption, Money, Notice, Source
+from v2.contracts.context import AnalysisInputs
+from v2.contracts.structures import (
+    MarketEvidence,
+    PricedLeg,
+    ResolvedView,
+    StructureEvidence,
+    StructureSpec,
+)
+from v2.contracts.tools import (
+    CandidateResult,
+    CellPnl,
+    ContributionShare,
+    Exclusion,
+    ScenarioCell,
+    ScenarioSet,
+)
+from v2.engine.market import MarketData, engine_version
+from v2.engine.structures import ReadStructure, StructureNotSupported, read_structure
+
+DEFAULT_CAPITAL = 1_000_000.0  # base-ccy units; sizing is linear in capital, so rankings do not depend on it
+
+
+class Unsupported(Exception):
+    """The request cannot be analysed as given. ``code`` is a stable notice code."""
+
+    def __init__(self, code: str, message: str):
+        super().__init__(message)
+        self.code = code
+        self.message = message
+
+
+@dataclass(frozen=True)
+class Stamp:
+    context_id: str | None
+    context_version: int | None
+    pricing_key: str
+
+
+@dataclass
+class ResolvedTrade:
+    inputs: AnalysisInputs
+    pair: str
+    base_ccy: str
+    trade_view: object            # knowledge_engine.models.TradeView
+    setup: object                 # standard_pack.MarketSetup
+    capital: float
+    target_rr: float
+    budget: object | None         # standard_pack.LossBudget
+    sizing_spec: object | None
+    kelly_fallback: bool
+    frame: object | None          # comparator.ScenarioFrame
+    resolved_view: ResolvedView
+    market_fields: dict
+    assumptions: list[Assumption] = field(default_factory=list)
+    notices: list[Notice] = field(default_factory=list)
+
+    @property
+    def is_call(self) -> bool:
+        return self.setup.is_call
+
+    @property
+    def direction(self) -> str:
+        return "base_higher" if self.setup.is_call else "base_lower"
+
+
+@dataclass(frozen=True)
+class _Scored:
+    """One priced structure with everything needed for evidence and ranking."""
+
+    origin: str
+    family: str
+    label: str
+    variant: object                  # PricedVariant
+    legs_struct: object | None       # product-model PricedStructure
+    read: ReadStructure | None
+    roles: tuple[str, ...]
+    read_as: tuple[str, ...]
+    notional: float | None
+    notional_basis: str
+    scenario: object | None          # ScenarioEvidence
+    spec: StructureSpec | None = None
+
+    @property
+    def score_ccy(self) -> float | None:
+        if self.scenario is None or self.notional is None:
+            return None
+        return self.notional * self.scenario.score.score_pct
+
+
+def _digest(*parts) -> str:
+    return hashlib.sha256(json.dumps(parts, sort_keys=True, default=str).encode()).hexdigest()
+
+
+def _pct(x: float | None) -> float | None:
+    return None if x is None else x * 100.0
+
+
+class EngineFacade:
+    def __init__(self, market: MarketData, bundle: ConfigBundle):
+        self.market = market
+        self.bundle = bundle
+
+    # ------------------------------------------------------------------ resolve
+
+    def resolve(self, inputs: AnalysisInputs, field_sources: Mapping[str, Source] | None = None) -> ResolvedTrade:
+        with pinned_config(self.bundle):
+            return self._resolve(inputs, dict(field_sources or {}))
+
+    def _resolve(self, inputs: AnalysisInputs, sources: dict) -> ResolvedTrade:
+        from knowledge_engine.comparator import PMPreferences
+        from knowledge_engine.models import TradeView
+        from v2.engine.pack_steps import fixed_loss_budget, kelly_sizing_spec, market_setup, scenario_frame
+        from pricing.forwards import rate_context_for_snapshot
+
+        view = inputs.view
+        if view is None:
+            raise Unsupported("NO_VIEW", "No view yet: give the pair, the expiry and a target level or direction.")
+        if view.pair not in self.market.snapshot.currencies:
+            raise Unsupported("UNSUPPORTED_PAIR",
+                              f"{view.pair} is not available. Supported pairs: {', '.join(self.market.pairs)}.")
+        ccy = self.market.snapshot.get(view.pair)
+        as_of = self.market.ref.as_of
+        horizon = (view.expiry - as_of).days
+        if horizon <= 0:
+            raise Unsupported("EXPIRED", f"Expiry {view.expiry} is not after the market date {as_of}.")
+        base = view.pair[:3]
+        spot = ccy.spot
+        fwd = rate_context_for_snapshot(ccy, horizon / 365.0).forward
+
+        notices: list[Notice] = []
+        assumptions: list[Assumption] = []
+        target = view.target
+        if target.kind == "range":
+            raise Unsupported("UNSUPPORTED_TARGET_RANGE",
+                              "Target ranges are not supported yet; give a single target level.")
+        if target.kind == "level":
+            level, basis = target.level, "level as given"
+            spot_side = None if level == spot else ("base_higher" if level > spot else "base_lower")
+            if view.stated_direction and spot_side and spot_side != view.stated_direction:
+                raise Unsupported(
+                    "DIRECTION_CONFLICT",
+                    f"The target {level:g} is on the other side of spot ({spot:g}) from the stated direction; "
+                    "ask which is right.",
+                )
+            said = view.stated_direction or spot_side
+        elif target.kind == "move":
+            ref = spot if target.reference == "spot" else fwd
+            sign = 1 if target.direction == "base_higher" else -1
+            level = ref * (1 + sign * target.pct / 100.0)
+            if level <= 0:
+                raise Unsupported("BAD_TARGET", "The move does not give a positive target level.")
+            basis, said = f"{target.pct:g}% from {target.reference}", target.direction
+        else:  # direction only
+            level, basis, said = None, "no target (direction only)", target.direction
+
+        if level is not None:
+            # As the agent does: an absolute level sets the direction against the FORWARD
+            # (construction is forward-anchored); magnitude is measured off the forward.
+            direction = "base_higher" if level >= fwd else "base_lower"
+            magnitude = abs(level / fwd - 1.0) * 100.0
+            direction_basis = "target_vs_forward"
+            if said and said != direction:
+                notices.append(Notice(
+                    code="TARGET_BETWEEN_SPOT_AND_FORWARD", severity="warning",
+                    message=(f"The target {level:g} lies between spot {spot:g} and the forward {fwd:g}. "
+                             f"Options are built against the forward, so this is priced as a "
+                             f"{'call' if direction == 'base_higher' else 'put'} on {view.pair}."),
+                ))
+        else:
+            direction, magnitude, direction_basis = said, None, "stated"
+
+        trade_view = TradeView(
+            pair=view.pair, direction=direction, direction_conviction=view.conviction or "medium",
+            horizon_days=horizon, magnitude_pct=magnitude, mode="recommend",
+        )
+        setup = market_setup(trade_view, ccy)
+        ms = setup.market_state
+
+        risk = inputs.risk
+        if risk.capital is not None:
+            if risk.capital.currency != base:
+                raise Unsupported("CAPITAL_CURRENCY", f"Give capital in {base}, the pair's base currency.")
+            capital = risk.capital.amount
+        else:
+            capital = DEFAULT_CAPITAL
+            assumptions.append(Assumption(
+                field="risk.capital", source="default",
+                statement=f"No capital given: amounts are per {capital:,.0f} {base} of capital.",
+            ))
+
+        target_rr = risk.target_rr
+        if risk.loss_budget is not None:
+            if risk.loss_budget.currency != base:
+                raise Unsupported("LOSS_BUDGET_CURRENCY", f"Give the loss budget in {base}.")
+            if not magnitude:
+                notices.append(Notice(code="LOSS_BUDGET_NEEDS_TARGET", severity="warning",
+                                      message="A loss budget needs a target level away from the forward; ignored."))
+            else:
+                # The engine's budget is capital × stop distance and stop = move / R:R,
+                # so a stated budget fixes the R:R exactly.
+                target_rr = (magnitude / 100.0) * capital / risk.loss_budget.amount
+                assumptions.append(Assumption(
+                    field="risk.loss_budget", source=sources.get("risk.loss_budget", "host_inline"),
+                    statement=(f"Each structure is sized so its modelled loss at the stop is "
+                               f"{risk.loss_budget.amount:,.0f} {base}."),
+                ))
+        else:
+            assumptions.append(Assumption(
+                field="risk.target_rr", source=sources.get("risk.target_rr", "default"),
+                statement=(f"Loss budget set from a reward:risk of {target_rr:g}: the stop is "
+                           f"1/{target_rr:g} of the move to target, from the forward."),
+            ))
+
+        dist = risk.distribution
+        sizing_spec, kelly_fallback = kelly_sizing_spec(
+            risk.sizing_method, target_rr, risk.kelly_lambda, capital,
+            dist.probs if dist else None, dist.levels if dist else None,
+        )
+        if kelly_fallback:
+            notices.append(Notice(
+                code="KELLY_NO_DISTRIBUTION", severity="warning",
+                message=(f"Kelly sizing was chosen but no distribution was stated for {view.pair} "
+                         f"expiring {view.expiry:%d-%b-%y}, so the trade is sized to a fixed loss."),
+            ))
+        assumptions.append(Assumption(
+            field="risk.sizing_method", source=sources.get("risk.sizing_method", "default"),
+            statement=("Sized by fractional Kelly on the stated distribution."
+                       if sizing_spec is not None else "Sized to a fixed loss budget."),
+        ))
+
+        budget = frame = None
+        if setup.target is not None and magnitude:
+            budget = fixed_loss_budget(ms, setup.target, setup.is_call, target_rr, capital)
+            obj = inputs.objectives
+            frame = scenario_frame(ms, setup.target, PMPreferences(
+                primary_objective=obj.primary_objective, trade_management=obj.trade_management,
+                structure_constraint=obj.structure_constraint,
+            ))  # D8: global weights only (no user)
+        elif setup.target is not None:
+            notices.append(Notice(code="TARGET_AT_FORWARD", severity="warning",
+                                  message="The target equals the forward, so there is no move to size or score."))
+
+        resolved_view = ResolvedView(
+            pair=view.pair, direction=direction, direction_basis=direction_basis,
+            target_level=setup.target, target_basis=basis, expiry=view.expiry, horizon_days=horizon,
+            option_side="call" if setup.is_call else "put",
+        )
+        market_fields = dict(
+            as_of=as_of, spot=ms.spot, forward=ms.fwd, atm_vol=ms.vol,
+            target_distance_sigma=ms.target_z,
+            carry_alignment="none" if ms.carry_regime == 0 else ("with" if ms.with_carry else "counter"),
+            illustrative=self.market.ref.illustrative,
+        )
+        if self.market.ref.illustrative:
+            notices.append(Notice(code="ILLUSTRATIVE_DATA", severity="warning",
+                                  message=f"Market data is an illustrative snapshot dated {as_of}, not live prices."))
+        return ResolvedTrade(
+            inputs=inputs, pair=view.pair, base_ccy=base, trade_view=trade_view, setup=setup,
+            capital=capital, target_rr=target_rr, budget=budget, sizing_spec=sizing_spec,
+            kelly_fallback=kelly_fallback, frame=frame, resolved_view=resolved_view,
+            market_fields=market_fields, assumptions=assumptions, notices=notices,
+        )
+
+    def market_evidence(self, trade: ResolvedTrade, stamp: Stamp) -> MarketEvidence:
+        return MarketEvidence(
+            evidence_id="mk-" + _digest(stamp.pricing_key, self.bundle.version, engine_version())[:12],
+            context_id=stamp.context_id, context_version=stamp.context_version, pricing_key=stamp.pricing_key,
+            **trade.market_fields,
+        )
+
+    # -------------------------------------------------------------------- price
+
+    def price(self, trade: ResolvedTrade, spec: StructureSpec, stamp: Stamp
+              ) -> tuple[StructureEvidence, dict[str, CellPnl] | None, list[Notice]]:
+        """Price one structure. Raises Unsupported if it cannot be priced for this view."""
+        with pinned_config(self.bundle):
+            scored, notices = self._price_requested(trade, spec, origin="requested")
+            ev = self._evidence(trade, scored, stamp)
+            cells = self._cell_pnl(trade, scored) if scored.scenario is not None else None
+            return ev, cells, notices
+
+    def _price_requested(self, trade: ResolvedTrade, spec: StructureSpec, origin: str) -> tuple[_Scored, list[Notice]]:
+        from knowledge_engine.preference_policy import preference_exclusion_reason
+        from agentic.price_structure import PricedStructure, PricingUnavailable
+        from v2.engine.pack_steps import price_request, variant_dict
+        from knowledge_engine.tail_policy import assign_variant_tails, resolved_tail_constraint, tail_exclusion_reason
+
+        try:
+            read = read_structure(spec)
+        except StructureNotSupported as e:
+            raise Unsupported(e.code, e.message) from e
+        ms, b = trade.setup.market_state, trade.budget
+        result = price_request(
+            read.request, ms, is_call=trade.is_call, target=trade.setup.target,
+            stop_price=b.stop_price if b else None, loss_budget=b.loss_budget if b else None,
+            linear_notional=trade.capital, smile=trade.setup.surface, sizing_spec=trade.sizing_spec,
+            structure_constraint=trade.inputs.objectives.structure_constraint,
+        )
+        if isinstance(result, PricingUnavailable):
+            raise Unsupported(_unavailable_code(result.detail, result.warnings), result.detail)
+        if not isinstance(result, PricedStructure):  # pragma: no cover - parse already done
+            raise Unsupported("UNSUPPORTED_STRUCTURE", "The structure could not be priced.")
+
+        variant = result.variant
+        assign_variant_tails(read.request.family, variant, trade.is_call, construction=variant_dict(read.request))
+        notices: list[Notice] = []
+        label = spec.label or read.request.canonical
+        tails = resolved_tail_constraint(trade.inputs.objectives.tail_constraint, trade.direction)
+        tail_reason = tail_exclusion_reason(variant, tails, trade.direction)
+        if tail_reason:
+            notices.append(Notice(code="CONFLICTS_WITH_TAIL_CONSTRAINT", severity="warning",
+                                  message=f"{label}: {tail_reason}. Priced for inspection; the engine would not recommend it."))
+        pref_reason = preference_exclusion_reason(read.request.family, variant,
+                                                  trade.inputs.objectives.structure_constraint)
+        if pref_reason:
+            notices.append(Notice(code="CONFLICTS_WITH_STRUCTURE_CONSTRAINT", severity="warning",
+                                  message=f"{label}: {pref_reason}."))
+
+        notional, basis = _notional(variant, spec, trade)
+        scenario = self._score(trade, read.request.family, variant) if trade.frame is not None else None
+        return _Scored(origin, read.request.family, label, variant, result.priced_structure, read,
+                       read.slot_roles, read.read_as, notional, basis, scenario, spec), notices
+
+    def _score(self, trade: ResolvedTrade, family: str, variant):
+        from analytics.scenario_pricer import price_scenarios
+        from agentic.scenario_comparison import ScenarioEvidence, validate_evidence
+        from knowledge_engine.scenario_scorer import score_structure
+
+        rows = price_scenarios(variant, family, trade.frame.scenarios, trade.frame.trade_inputs,
+                               trade.is_call, surface=trade.setup.surface)
+        evidence = ScenarioEvidence(tuple(rows), score_structure(rows, trade.frame.weighter.weights))
+        validate_evidence(evidence)
+        return evidence
+
+    # ------------------------------------------------------------------ compare
+
+    def compare(self, trade: ResolvedTrade, specs: tuple[StructureSpec, ...], *, include_vanilla: bool,
+                engine_alternatives: int, stamp: Stamp):
+        """Returns (ScenarioSet, [CandidateResult], [Exclusion], alternatives_basis, [Notice])."""
+        if trade.frame is None:
+            raise Unsupported("TARGET_REQUIRED",
+                              "Comparing structures needs a target level away from the forward: "
+                              "the scenarios are built around it.")
+        with pinned_config(self.bundle):
+            return self._compare(trade, specs, include_vanilla, engine_alternatives, stamp)
+
+    def _compare(self, trade, specs, include_vanilla, n_alt, stamp):
+        notices: list[Notice] = []
+        exclusions: list[Exclusion] = []
+        scored: list[_Scored] = []
+        for spec in specs:
+            try:
+                s, extra = self._price_requested(trade, spec, origin="requested")
+                scored.append(s)
+                notices.extend(extra)
+            except Unsupported as e:
+                name = spec.label or spec.family or spec.grammar or "structure"
+                notices.append(Notice(code=e.code, severity="error", message=f"{name}: {e.message}"))
+                exclusions.append(Exclusion(family=spec.family or "requested", reason_code=_exclusion_code(e.code),
+                                            reason=e.message))
+
+        if include_vanilla:
+            vanilla = self._vanilla_reference(trade)
+            if vanilla is not None:
+                scored.append(vanilla)
+            else:
+                notices.append(Notice(code="NO_VANILLA_REFERENCE", message="No vanilla could be priced for this view."))
+
+        basis = None
+        if n_alt:
+            alts, alt_exclusions = self._alternatives(trade, n_alt, skip_vanilla=include_vanilla)
+            scored.extend(alts)
+            exclusions.extend(alt_exclusions)
+            if alts:
+                basis = (f"The engine's {len(alts)} highest-scoring supported "
+                         f"{'family' if len(alts) == 1 else 'families'} for this view by scenario-weighted P&L, "
+                         "best construction of each, after your structure and tail preferences.")
+            else:
+                notices.append(Notice(code="NO_ALTERNATIVES",
+                                      message="The engine found no eligible alternative for this view."))
+
+        scored = _dedupe(scored)
+        origin_order = {"requested": 0, "vanilla_reference": 1, "engine_alternative": 2}
+        scored.sort(key=lambda s: (s.score_ccy is None, -(s.score_ccy or 0.0), origin_order[s.origin], s.label))
+        if any(s.score_ccy is None for s in scored):
+            notices.append(Notice(code="UNSIZED_CANDIDATE",
+                                  message="A candidate could not be sized, so it is ranked last."))
+
+        fit = self._fit_pct(trade)
+        candidates = []
+        for rank, s in enumerate(scored, 1):
+            ev = self._evidence(trade, s, stamp)
+            pos, neg = self._attribution(s)
+            candidates.append(CandidateResult(
+                structure=ev, pnl_by_cell=self._cell_pnl(trade, s), origin=s.origin, rank=rank,
+                fit_pct=fit.get(s.family), contributors=pos, detractors=neg,
+            ))
+        return self._scenario_set(trade, stamp), candidates, exclusions, basis, notices
+
+    def _vanilla_reference(self, trade: ResolvedTrade) -> _Scored | None:
+        """Best-scoring vanilla from the engine's curated menu (ATMF … 10Δ)."""
+        from analytics.structure_pricer import price_variants
+
+        b = trade.budget
+        variants = price_variants(
+            trade.setup.market_state, "vanilla", target=trade.setup.target, is_call=trade.is_call,
+            stop_price=b.stop_price, loss_budget=b.loss_budget, linear_notional=trade.capital,
+            sizing_spec=trade.sizing_spec, smile=trade.setup.surface, warnings=[],
+            structure_constraint=trade.inputs.objectives.structure_constraint,
+        )
+        best = None
+        for v in variants:
+            s = self._engine_built(trade, "vanilla", v, None, "vanilla_reference", self._score(trade, "vanilla", v))
+            if s.score_ccy is not None and (best is None or s.score_ccy > best.score_ccy):
+                best = s
+        return best
+
+    def _engine_built(self, trade, family, variant, legs_struct, origin, scenario) -> _Scored:
+        from knowledge_engine.tail_policy import assign_variant_tails
+
+        assign_variant_tails(family, variant, trade.is_call)
+        notional, basis = _notional(variant, None, trade)
+        from v2.engine.structures import FAMILY_SLOTS
+        roles = FAMILY_SLOTS.get(family, ())
+        return _Scored(origin, family, f"{family} {variant.variant_label}", variant,
+                       legs_struct or getattr(variant, "product_price", None), None, roles,
+                       tuple(f"engine construction: {variant.variant_label}" for _ in roles),
+                       notional, basis, scenario)
+
+    def _alternatives(self, trade: ResolvedTrade, n: int, *, skip_vanilla: bool):
+        from knowledge_engine.comparator import PMPreferences, build_comparator_inputs
+        from knowledge_engine.preference_policy import preference_exclusion_reason
+        from agentic.scenario_comparison import ScenarioEvidence
+        from knowledge_engine.structure_scorer import score_structures
+        from v2.engine.pack_steps import gate_failures
+        from knowledge_engine.tail_policy import assign_variant_tails, resolved_tail_constraint, tail_exclusion_reason
+
+        ms, obj, b = trade.setup.market_state, trade.inputs.objectives, trade.budget
+        selector = score_structures(ms, structure_constraint=obj.structure_constraint)
+        inputs = build_comparator_inputs(
+            ms, selector, target=trade.setup.target, is_call=trade.is_call,
+            stop_price=b.stop_price, loss_budget=b.loss_budget, linear_notional=trade.capital,
+            sizing_spec=trade.sizing_spec, smile=trade.setup.surface,
+            preferences=PMPreferences(primary_objective=obj.primary_objective,
+                                      trade_management=obj.trade_management,
+                                      structure_constraint=obj.structure_constraint),
+        )
+        if inputs.weights != trade.frame.weighter.weights or \
+                [s["id"] for s in inputs.scenarios] != [s["id"] for s in trade.frame.scenarios]:
+            raise Unsupported("SCENARIO_MISMATCH", "Engine alternatives were not scored on the shared scenarios.")
+
+        tails = resolved_tail_constraint(obj.tail_constraint, trade.direction)
+        exclusions = [Exclusion(family=f, reason_code=code, reason=_GATE_TEXT[code])
+                      for f, code in sorted(gate_failures(ms, obj.structure_constraint).items())]
+        best: list[_Scored] = []
+        for item in selector.shortlist:
+            family = item.structure_id
+            if family == "vanilla" and skip_vanilla:
+                continue
+            evals = inputs.variant_evaluations_by_structure.get(family) or []
+            if not evals:
+                exclusions.append(Exclusion(family=family, reason_code="pricing_failed",
+                                            reason="No construction of this family could be priced for this view."))
+                continue
+            kept, why = [], None
+            for e in evals:
+                reason = preference_exclusion_reason(family, e.variant, obj.structure_constraint)
+                if reason:
+                    why = why or ("pm_structure_constraint", reason)
+                    continue
+                assign_variant_tails(family, e.variant, trade.is_call)
+                reason = tail_exclusion_reason(e.variant, tails, trade.direction)
+                if reason:
+                    why = why or ("pm_tail_constraint", reason)
+                    continue
+                kept.append(e)
+            if not kept:
+                code, reason = why
+                exclusions.append(Exclusion(family=family, reason_code=code, reason=reason))
+                continue
+            options = [self._engine_built(trade, family, e.variant, None, "engine_alternative",
+                                          ScenarioEvidence(tuple(e.rows), e.pm_score)) for e in kept]
+            best.append(max(options, key=lambda s: (s.score_ccy is not None, s.score_ccy or 0.0)))
+        best.sort(key=lambda s: (s.score_ccy is None, -(s.score_ccy or 0.0), s.family))
+        return best[:n], exclusions
+
+    # ----------------------------------------------------------------- evidence
+
+    def _fit_pct(self, trade) -> dict[str, float]:
+        from knowledge_engine.structure_scorer import get_scoring_detail, max_possible_score
+
+        ceiling = max_possible_score() or 1.0
+        rows = get_scoring_detail(trade.setup.market_state,
+                                  structure_constraint=trade.inputs.objectives.structure_constraint)
+        return {r["structure_id"]: max(0.0, min(100.0, 100.0 * (r["total_score"] or 0.0) / ceiling))
+                for r in rows if r["eligible"]}
+
+    def _scenario_set(self, trade: ResolvedTrade, stamp: Stamp) -> ScenarioSet:
+        from knowledge_engine.scenario_scorer import CELL_COL_LABELS
+
+        weights = trade.frame.weighter.weights
+        cells = []
+        for sc in trade.frame.scenarios:
+            if sc["id"] not in weights:
+                continue
+            d = sc["derived"]
+            cells.append(ScenarioCell(
+                cell_id=sc["id"], row=sc["row"], column=sc["col"],
+                label=f"{CELL_COL_LABELS.get(sc['col'], sc['col'])} · {sc['row']}",
+                time_fraction=min(1.0, max(0.0, sc["time_fraction"])),
+                spot=d["scenario_spot"], forward=d["scenario_fwd"],
+                vol_shocks=tuple(sc.get("vol_shifts") or ()),
+            ))
+        return ScenarioSet(
+            evidence_id="sc-" + _digest(stamp.pricing_key, self.bundle.version, engine_version())[:12],
+            context_id=stamp.context_id, context_version=stamp.context_version, pricing_key=stamp.pricing_key,
+            cells=tuple(cells),
+        )
+
+    def _cell_pnl(self, trade: ResolvedTrade, s: _Scored) -> dict[str, CellPnl]:
+        out = {}
+        for cell in s.scenario.score.cells:
+            amount = None if s.notional is None else Money(amount=cell.pnl_pct * s.notional, currency=trade.base_ccy)
+            out[cell.scenario_id] = CellPnl(pct=cell.pnl_pct * 100.0, amount=amount)
+        return out
+
+    def _attribution(self, s: _Scored):
+        from agentic.scenario_comparison import public_attribution
+
+        drivers = public_attribution(s.scenario)
+
+        def shares(rows):
+            return tuple(ContributionShare(scenario=r["scenario"], signed_share=r[_SHARE])
+                         for r in rows if r[_SHARE] is not None)
+        return shares(drivers["contributors"]), shares(drivers["detractors"])
+
+    def _evidence(self, trade: ResolvedTrade, s: _Scored, stamp: Stamp) -> StructureEvidence:
+        from knowledge_engine.payoff_profile import payoff_profile, render_payoff
+
+        v, n, base = s.variant, s.notional, trade.base_ccy
+        legs = _legs(s, trade.is_call)
+
+        def money(pct_fraction):
+            return None if (n is None or pct_fraction is None) else Money(amount=pct_fraction * n, currency=base)
+
+        profile = payoff_profile(
+            s.family,
+            [(l.ratio if l.side == "long" else -l.ratio, l.strike, l.option_type.endswith("call"))
+             for l in legs if l.strike is not None and not l.option_type.startswith("digital")],
+            net_premium_pct=v.net_premium_pct, is_zero_cost=v.is_zero_cost, is_call=trade.is_call,
+            strikes=list(v.strikes), barrier=v.barrier,
+        )
+        econ = v.economics
+        status = getattr(econ, "contractual_loss_status", "unknown")
+        bound = getattr(econ, "contractual_max_loss_pct", None)
+        breakevens = tuple(v.breakevens) if v.breakevens else ((v.breakeven,) if v.breakeven is not None else ())
+        evidence_id = "ev-" + _digest(stamp.pricing_key, self.bundle.version, engine_version(), s.origin,
+                                      s.family, s.label, list(v.strikes), v.barrier, n)[:12]
+        return StructureEvidence(
+            evidence_id=evidence_id, context_id=stamp.context_id, context_version=stamp.context_version,
+            pricing_key=stamp.pricing_key,
+            family=s.family, label=s.label, legs=legs, barrier=v.barrier,
+            premium=money(v.net_premium_pct), premium_pct=v.net_premium_pct * 100.0,
+            quoted_premium_pct=s.spec.quoted_premium_pct if s.spec else None,
+            is_zero_cost=v.is_zero_cost,
+            notional=None if n is None else Money(amount=n, currency=base),
+            notional_basis=s.notional_basis,
+            sizing_note=_sizing_note(s, trade),
+            kelly_f_star=v.kelly_fraction,
+            kelly_risk_pct=None if v.kelly_fraction is None else v.kelly_fraction * v.max_loss_pct * 100.0,
+            payoff_summary=(render_payoff(profile, indent="").removeprefix("PAYOFF: ")
+                            if profile is not None else "Payoff geometry unavailable for this structure."),
+            breakevens=breakevens,
+            payoff_at_target_pct=_pct(v.payoff_at_target_pct),
+            target_pnl=money(getattr(econ, "target_net_pnl_pct", None)),
+            rr_at_target=v.rr_at_target,
+            max_loss=money(bound) if status == "bounded" and bound is not None and math.isfinite(bound) else None,
+            max_loss_basis="contractual" if status == "bounded" and bound is not None else (
+                "unbounded" if status == "unbounded" else "unknown"),
+            can_lose_beyond_premium=v.can_lose_beyond_premium,
+            lower_spot_tail=v.lower_spot_tail, higher_spot_tail=v.higher_spot_tail,
+        )
+
+
+# --- helpers -----------------------------------------------------------------
+
+_SHARE = "signed_share_of_total_absolute_contribution"
+
+_GATE_TEXT = {
+    "pm_structure_constraint": "Excluded by your structure preference.",
+    "target_required": "Needs a target level.",
+    "target_too_close": "The target is too close to spot for this family to add value.",
+    "target_too_far": "The target is too far from spot for this family.",
+}
+
+
+def _notional(variant, spec: StructureSpec | None, trade: ResolvedTrade) -> tuple[float | None, str]:
+    if spec is not None and spec.notional is not None:
+        if spec.notional.currency != trade.base_ccy:
+            raise Unsupported("NOTIONAL_CURRENCY", f"Give the notional in {trade.base_ccy}, the pair's base currency.")
+        return spec.notional.amount, "fixed_by_request"
+    n = variant.structure_notional
+    if n is None:
+        return None, "unsized"
+    if variant.capped:
+        return n, "capped"
+    return n, "kelly" if variant.kelly_fraction is not None else "fixed_loss"
+
+
+def _sizing_note(s: _Scored, trade: ResolvedTrade) -> str:
+    base = trade.base_ccy
+    note = {
+        "fixed_by_request": "Notional as given in the request.",
+        "unsized": "Not sized: a target away from the forward is needed to set a loss budget.",
+        "capped": f"Notional capped at 10× capital ({10 * trade.capital:,.0f} {base}); "
+                  "its modelled loss at the stop is below the budget.",
+        "kelly": f"Fractional Kelly: λ = {trade.inputs.risk.kelly_lambda:g} of the growth-optimal size "
+                 f"on the stated distribution, capital {trade.capital:,.0f} {base}.",
+        "fixed_loss": (f"Sized so the modelled loss at the stop is {trade.budget.loss_budget:,.0f} {base}. "
+                       "The stop is modelled, not a guaranteed maximum loss.") if trade.budget else "Fixed loss.",
+    }[s.notional_basis]
+    if trade.kelly_fallback:
+        note += " Kelly was chosen but no distribution was stated for this trade, so fixed-loss sizing applies."
+    return note
+
+
+def _legs(s: _Scored, is_call: bool) -> tuple[PricedLeg, ...]:
+    v, roles = s.variant, s.roles
+    priced = getattr(s.legs_struct, "priced_legs", None) or []
+    req_legs = s.read.request.legs if s.read else ()
+    out = []
+    if priced:
+        for i, pl in enumerate(priced):
+            right = pl.leg.right.value  # "call" | "put"
+            digital = pl.leg.instrument.value == "digital"
+            role = roles[i] if i < len(roles) else "derived_wing"
+            read_as = s.read_as[i] if i < len(s.read_as) else "derived: twice the short strike minus the long"
+            if s.family == "seagull" and role == "wing":
+                read_as += " (wing ratio solved)"
+            anchor = req_legs[i] if i < len(req_legs) else None
+            out.append(PricedLeg(
+                role=role, side="long" if pl.notional > 0 else "short", ratio=abs(pl.notional),
+                option_type=f"digital_{right}" if digital else right, strike=pl.strike, vol=pl.vol,
+                delta=anchor.value * 100.0 if anchor is not None and anchor.kind == "delta" else None,
+                read_as=read_as,
+            ))
+        return tuple(out)
+    # Wrapped families (digital, European RKO): legs from the priced strikes.
+    right = "call" if is_call else "put"
+    for i, k in enumerate(v.strikes[:1]):
+        out.append(PricedLeg(
+            role=roles[0] if roles else "strike", side="long", ratio=1.0,
+            option_type=f"digital_{right}" if s.family == "european_digital" else right,
+            strike=k, vol=None, delta=None,
+            read_as=s.read_as[0] if s.read_as else "engine construction",
+        ))
+    return tuple(out)
+
+
+def _unavailable_code(detail: str, warnings) -> str:
+    text = (detail + " " + " ".join(warnings or ())).lower()
+    if "preference" in text:
+        return "EXCLUDED_BY_PREFERENCE"
+    if "arbitrage" in text:
+        return "SMILE_ARBITRAGE"
+    if "needs a target" in text:
+        return "TARGET_REQUIRED"
+    if "standard deviations" in text or "long strike must be" in text:
+        return "UNSUPPORTED_STRUCTURE"
+    return "PRICING_FAILED"
+
+
+def _exclusion_code(notice_code: str) -> str:
+    return {
+        "EXCLUDED_BY_PREFERENCE": "pm_structure_constraint",
+        "SMILE_ARBITRAGE": "smile_arbitrage",
+        "TARGET_REQUIRED": "target_required",
+        "UNSUPPORTED_STRUCTURE": "not_applicable_to_view",
+        "STRUCTURE_AMBIGUOUS": "not_applicable_to_view",
+    }.get(notice_code, "pricing_failed")
+
+
+def _dedupe(scored: list[_Scored]) -> list[_Scored]:
+    """Drop an engine-built candidate identical to one already listed (same family and strikes)."""
+    seen, out = set(), []
+    for s in scored:
+        key = (s.family, tuple(round(k, 10) for k in s.variant.strikes), s.variant.barrier)
+        if key in seen and s.origin != "requested":
+            continue
+        seen.add(key)
+        out.append(s)
+    return out

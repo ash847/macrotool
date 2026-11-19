@@ -261,7 +261,7 @@ def test_assess_takes_one_subject():
 
 
 def _dist(pair="USDBRL", expiry=FEB):
-    return StatedDistribution(pair=pair, expiry=expiry, bins=(5.0, 5.4, 5.8, 6.2), probs=(0.3, 0.5, 0.2))
+    return StatedDistribution(pair=pair, expiry=expiry, levels=(5.0, 5.4, 5.8), probs=(0.3, 0.5, 0.2))
 
 
 def test_distribution_for_this_trade_is_accepted():
@@ -284,7 +284,7 @@ def test_changing_expiry_without_dropping_distribution_fails_loudly():
 @pytest.mark.parametrize("probs", [(0.5, 0.5), (0.5, 0.6, -0.1), (0.2, 0.2, 0.2)])
 def test_distribution_shape_validated(probs):
     with pytest.raises(ValidationError):
-        StatedDistribution(pair="USDBRL", expiry=FEB, bins=(5.0, 5.4, 5.8, 6.2), probs=probs)
+        StatedDistribution(pair="USDBRL", expiry=FEB, levels=(5.0, 5.4, 5.8), probs=probs)
 
 
 # --- Structures: family + slots; strike vs delta is decided by the field ----------
@@ -377,7 +377,7 @@ def _evidence(eid="ev-1"):
 def _scenarios():
     return ScenarioSet(evidence_id="sc-1", context_id="ctx-1", context_version=1, pricing_key="k", cells=(
         ScenarioCell(cell_id="c1", row="Expiry", column="K", label="Target · Expiry", time_fraction=1,
-                     spot=5.6, forward=5.6, vol_shift_pts=0),))
+                     spot=5.6, forward=5.6),))
 
 
 def _pnl():

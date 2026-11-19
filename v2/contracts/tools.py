@@ -149,7 +149,9 @@ class ScenarioCell(Frozen):
     time_fraction: float = Field(ge=0, le=1)
     spot: float
     forward: float = Field(description="Scenario forward used for mark-to-market.")
-    vol_shift_pts: float = Field(description="Vol shock applied in this cell, vol points. 0 except the Δvol column.")
+    vol_shocks: tuple[float, ...] = Field(
+        default=(), description="Vol shocks averaged in this cell, annualised decimal (e.g. ±0.005). Empty = vol unchanged."
+    )
 
 
 class ScenarioSet(EvidenceStamp):
@@ -158,7 +160,7 @@ class ScenarioSet(EvidenceStamp):
 
 class CellPnl(Frozen):
     pct: float = Field(description="P&L as % of this candidate's notional.")
-    amount: Money = Field(description="P&L at this candidate's sized notional.")
+    amount: Money | None = Field(description="P&L at this candidate's notional; None when unsized.")
 
 
 class ContributionShare(Frozen):
