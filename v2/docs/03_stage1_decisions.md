@@ -82,13 +82,12 @@ The contract rejects a `fact` point that cites no evidence, and any statement th
 | **D7** | Target ranges ("between 5.40 and 5.60") | Keep in the schema. The engine has no range support today, so a range returns `unsupported` with a suggestion to give a point target, until there's demand. |
 | **D8** | Engine config in V2 | **Decided: read config from Supabase** (as the app does today). To keep results reproducible, every result records the exact Supabase config version it ran with in `Versions.engine_config`, and evals can replay that version. The Supabase fetch moves out of `interface/` into an engine-side module so V2 needs no UI import. **Global weights only** (no personal profiles in V2). |
 | **D9** | Host-visible `context_summary` | One plain paragraph restating the trade, for the host to confirm with the PM. No internal labels. |
-
 | **D10** | Typed structures | **Decided.** Family + named slots (`strike`, `long`, `short`, `wing`, `barrier`), anchors per slot; sides from the family, call/put from the view. Anything the engine cannot express as a family template is `unsupported`, never approximated. A dealer ticket can carry a fixed `notional` and a `quoted_premium_pct`. **Two-leg spreads take any ratio** (`ratio_spread` + `short_ratio`, e.g. 1x3), as the current agent does. Generic multi-leg structures are out of scope for now. |
 | **D11** | Ranking in comparisons | **Decided: always ranked.** There is one scoring model (affinity fit to pick families, scenario-weighted P&L to order them), so the request has no `scoring_model` field. Every candidate — the PM's trade, the vanilla and engine alternatives — carries a rank, fit % where the family has one, and contribution shares. `alternatives_basis` still says how alternatives were picked. This departs from the plan's "named scoring model when requested". |
 
-## What Stage 2 needs settled first
+## Status
 
-D8, D10 and D11 are decided, so Stage 2 can start. D1–D7 and D9 shape Stage 3 and the public skill, so they can be settled while Stage 2 is built.
+Decided: D3, D8, D10, D11. Open: D1, D2, D4, D5, D6, D7, D9 — each is listed, with what it unblocks, in `required_inputs.md`. D5 and D6 have their questions written in `v2/private/elicitation/rules.json` but switched off until decided. Execution status lives in `STATUS.md`.
 
 ## Changes after the boundary review (contracts 0.1.0 → 0.2.0)
 

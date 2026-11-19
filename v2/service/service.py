@@ -84,6 +84,15 @@ class MacroToolService:
             mismatches = []
             if latest != ctx.version:
                 mismatches.append(ContextMismatch(field="version", held=str(latest), restated=str(ctx.version)))
+            state = self.store.get_elicitation(ctx.context_id, ctx.version, caller)
+            open_blocking = [q for q in (state.questions if state else ()) if q.blocking]
+            if open_blocking:
+                # Answers create a new version, so a blocking question on THIS version is unanswered.
+                raise _Refused("needs_input", [Notice(
+                    code="OPEN_BLOCKING_QUESTION", severity="warning",
+                    message="This version has an unanswered question the analysis depends on; ask the PM, "
+                            "then send the answer to prepare_analysis.",
+                    refers_to=tuple(q.question_id for q in open_blocking))], context=ctx)
             if ctx.snapshot.snapshot_id != self.market.ref.snapshot_id:
                 raise _Refused("needs_input", [Notice(
                     code="SNAPSHOT_UPDATED", severity="warning",

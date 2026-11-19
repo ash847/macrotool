@@ -1,0 +1,62 @@
+# Required inputs: what the build needs from the founder
+
+Things only you can supply, all doable offline. They are listed in the order they unblock work. Tick them off here, or tell the next session which are done. **Last updated: 2026-11-19.**
+
+## Now: unblocks Stage 3
+
+### 1. Seed casebook (start with 5, aim for 20–30)
+- **What:** worked examples of how you think through a trade. Use `v2/private/casebook/TEMPLATE.md`, one file per case in `v2/private/casebook/cases/`. Plain words, no numbers needed. Rough notes or voice-note transcripts are fine; engineering will structure them.
+- **Why:** every question MacroTool asks beyond the two seed rules, and everything `assess_trade` knows, comes from these. Without them the private layer has nothing to beat a public model with.
+- **Start with 5** so we can check the format works before you write the rest.
+- **Mix:**
+  - questions that change the answer,
+  - misleading headline premiums,
+  - path vs expiry,
+  - carry, skew and target reading,
+  - dealer structure critiques,
+  - when a preferred structure flips,
+  - at least one or two where the right move is **to ask nothing** and keep it simple.
+- **Provenance:** for each case, where it came from and whether MacroTool may use it.
+- **Do not** reuse these trades for the holdout set (item 9).
+
+### 2. Assessment principles (a short list; half a page is enough)
+- **What:** the standing objections and checks you'd run on any structure before recommending it. For example: "where does the cheapness come from?", "what happens on overshoot?", "how does it mark if the move comes early?", "is the target before or after the forward?". One line each, in your words.
+- **Why:** the first version of `assess_trade` needs a checklist to reason from until the casebook grows.
+
+### 3. D5: may MacroTool ask for a risk budget?
+- **Today:** the agent is told never to ask. The proposal is to ask, as a non-blocking question with a stated default.
+- **What happens on your answer:** the question is written and switched off (`risk_budget` in `v2/private/elicitation/rules.json`). "Yes" switches it on.
+- **Answer:** yes / no / yes, but only when …
+
+### 4. D6: how you think about the path, and what it should change
+- **What:** confirm or change the vocabulary (early / steady / late / choppy / no view). Then, for each, say in words which scenarios should matter more. For example: "early → the 2-week and 25% rows matter more; late → expiry matters most; choppy → penalise structures that lose on a dip".
+- **Why:** the path question is written but off, because today nothing in the engine reacts to a path answer. Your words become scenario weighting that V2 applies, without touching the app's weights.
+
+### 5. Review the two live questions
+- Wording, answer options and priority of `tail_side` and `kelly_distribution` in `v2/private/elicitation/rules.json`. Edit the file directly or send changes.
+
+## Before Stage 4 (connecting to Claude)
+
+### 6. Remaining Stage 1 decisions: agree or change each (details in `03_stage1_decisions.md`)
+- **D1:** prompt classification; check items #12–13, #15, #19, #33 in `01_prompt_inventory.md`.
+- **D2:** which question and assessment fields reach Claude (already built as proposed; confirm).
+- **D4:** cost and latency bounds per call. Today's numbers: `prepare_analysis` takes about 3–6 s with the questions check.
+- **D7:** target ranges stay "unsupported, give a point target" until there's demand.
+- **D9:** the one-paragraph trade summary Claude shows the PM to confirm. Look at an example in `04_stage2.md` and say if the tone is right.
+
+### 7. Housekeeping from the plan
+- `streamlistsecrets.txt` is still untracked in the main checkout's root. Move it out of the repo folder.
+- About 16 git worktrees exist. Say which branches are dead so they can be retired.
+
+## Before Stage 5 (the evaluation)
+
+### 8. Outside PM reviewer(s)
+- At least one, for the holdout set. Start the conversation early; they'll need roughly a day to review 30–50 cases.
+
+### 9. Holdout set (30–50 cases) and PM profiles
+- Written **after** the casebook, from **different** trades. Include ambiguous cases and ordinary questions where MacroTool should stay unused.
+- Each needs a PM profile: what the PM knows, what they'd say if asked, and what they don't know. A template will come when Stage 5 starts; the format is drafted in `v2/eval/case_schema.py`.
+
+## Before a paid pilot (Stage 6)
+- Market-data rights for anything beyond the synthetic snapshot.
+- Customer data terms, retention and pricing.

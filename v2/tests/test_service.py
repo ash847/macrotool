@@ -295,3 +295,23 @@ def test_assess_trade_is_not_available_yet(svc):
     v1 = _brl(svc)
     r = svc.assess_trade(AssessTradeRequest(context=_ref(v1)), ME)
     assert r.status == "unsupported" and r.notices[0].code == "NOT_YET_AVAILABLE"
+
+
+def test_analysis_waits_for_an_open_blocking_question(svc):
+    """Direction confirmed but the new target is still owed: nothing is priced on the old one."""
+    r1 = svc.prepare_analysis(PrepareAnalysisRequest(view_change=ViewUpdate(
+        pair="USDBRL", expiry=FEB, target=TargetLevel(level=5.00), stated_direction="base_higher")), ME)
+    r2 = svc.prepare_analysis(PrepareAnalysisRequest(
+        context=_ref(r1), answers=(Answer(question_id="q-direction", option_id="keep_direction"),)), ME)
+    assert r2.readiness == "blocked" and r2.questions[0].question_id == "q-target"
+    for result in (
+        svc.compare_structures(CompareStructuresRequest(context=_ref(r2)), ME),
+        svc.price_structure(PriceStructureRequest(context=_ref(r2), structure=StructureSpec(grammar="vanilla 25d")), ME),
+    ):
+        assert result.status == "needs_input"
+        assert result.notices[0].code == "OPEN_BLOCKING_QUESTION" and result.notices[0].refers_to == ("q-target",)
+    r3 = svc.prepare_analysis(PrepareAnalysisRequest(
+        context=_ref(r2), view_change=ViewUpdate(target=TargetLevel(level=5.60)),
+        answers=(Answer(question_id="q-target"),)), ME)
+    assert r3.readiness in ("ready", "ready_with_defaults")
+    assert svc.compare_structures(CompareStructuresRequest(context=_ref(r3)), ME).status == "complete"

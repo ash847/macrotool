@@ -6,6 +6,8 @@ It combines reliable financial calculations, private specialist judgment and pur
 
 The MVP must establish whether this composition improves on both the existing MacroTool agent and a public model used without MacroTool's private layer — and keep checking that it still does as public models improve.
 
+> **Living documents.** Execution status, how to run, and what's next: `v2/docs/STATUS.md`. Decisions: `v2/docs/03_stage1_decisions.md`. What the build needs from the founder: `v2/docs/required_inputs.md`. This plan is updated when a decision changes it; changes are marked *(updated YYYY-MM-DD)*.
+
 ---
 
 ## 0. Starting point (decided)
@@ -17,7 +19,8 @@ The MVP must establish whether this composition improves on both the existing Ma
 | Location | `v2/` directory in the existing private repo (`ash847/macrotool`). No new repo yet. |
 | First host | Claude (Claude desktop / claude.ai via an MCP connector). |
 | Baseline agent model | Current Sonnet (`claude-sonnet-5-5`, the default in `agentic/agent_llm.py` and `conversation/client.py`). **Not frozen** — it tracks the current Sonnet. Every evaluation run records the exact model ID used. Note: the `ANTHROPIC_MODEL` secret overrides the default if set. |
-| Engine config for V2 | Pinned, versioned local JSON passed to the engine explicitly. V2 does not read remote (Supabase) config. Known places that do today: `knowledge_engine/loader.py`, `knowledge_engine/scenario_weighter.py`. |
+| Engine config for V2 | *(updated 2026-11-19, decision D8)* Read from Supabase `config_history` by V2 itself, **global weights only**, frozen per request into a versioned bundle recorded on every result and replayable (`v2/engine/config.py`). |
+| Shared code | *(added 2026-11-19, founder rule)* V2 work **never modifies files the Streamlit app runs** (engine, `agentic/`, `interface/`, config, data). Everything lives under `v2/`; existing code is reused read-only. |
 
 Housekeeping before Stage 1:
 
@@ -59,7 +62,7 @@ Keep V2 application code, contracts, integration adapters and evaluations togeth
 
 Dependencies flow from V2 into the reusable engine (`analytics/`, `pricing/`, `knowledge_engine/`, `data/`, `knowledge/`). V2 must not depend on the Streamlit UI (`interface/`), UI session state, `AgentFlow` or `conversation/`. The current application remains available as the comparison baseline.
 
-Resolve existing numerical dependencies on UI or configuration infrastructure deliberately as they are encountered, and record each one.
+Resolve existing numerical dependencies on UI or configuration infrastructure deliberately as they are encountered, and record each one. *(updated 2026-11-19)* They are resolved **from the V2 side**, never by editing shared code: V2 imports only the five pure calculation modules of `agentic/` (read-only), and pins config by filling the engine's own caches, so the engine's two lazy imports of the app's Supabase helpers never run in V2 (guarded by `v2/tests/test_import_boundary.py`).
 
 A later repository split is appropriate when the engine is independently packaged or access and release requirements differ. Any customer-distributed connector must contain only approved integration material. Proprietary capabilities remain in the private backend.
 
@@ -151,7 +154,7 @@ Reuse existing pricing, payoff, scenario, scoring and sizing capabilities. The c
 - Pricing an explicitly specified supported structure.
 - Comparing candidates under common scenarios.
 - Generating supported candidates with exclusions explained.
-- Applying a named scoring model when requested.
+- Applying a named scoring model when requested. *(updated 2026-11-19, D11: there is one scoring model and every comparison is ranked.)*
 - Calculating sizing from explicit risk assumptions where supported (Kelly rule above applies).
 
 Pricing and scenario comparison must work without creating a ranked standard pack. A host or specialist assessment may introduce a supported candidate that the existing selector omitted.
@@ -318,7 +321,7 @@ The implementer raises each item with the founder **at the stage listed**, prese
 | 1 | Which question and assessment fields are returned to the host vs kept server-side | Leakage through outputs |
 | 1 | Rubric, improvement threshold and critical-failure list | Must be fixed before cases are written |
 | 1 | Cost and latency bounds per tool call | Commercial viability |
-| 2 | Any engine dependency on UI or remote config found while building the facade, and how to cut it | Changes to shared code |
+| 2 | Any engine dependency on UI or remote config found while building the facade, and how to cut it | Changes to shared code — *(resolved 2026-11-19: no shared-code changes; handled inside V2)* |
 | 3 | Expert rules vs model judgment vs hybrid for question selection — first results | Core of the private IP |
 | 3 | Seed casebook (20–30 cases) and provenance | Only the founder has the material |
 | 4 | How Claude should behave when `context_id` and the restated context disagree | PM-facing behaviour |
