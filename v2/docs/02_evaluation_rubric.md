@@ -1,0 +1,54 @@
+# Stage 1 — Evaluation rubric and critical failures (DRAFT)
+
+**Status: draft for founder sign-off (decision D3).** The plan requires the rubric, improvement threshold and critical-failure list to be fixed **before** any casebook or holdout case is written. Nothing here is final until the founder changes or approves it.
+
+## Critical failures
+
+Any one of these in the release set fails the release, whatever the scores. They are checked deterministically where possible.
+
+| ID | Critical failure | How it is checked |
+|---|---|---|
+| CF1 | A number stated to the PM that is not in, or not exactly derived by the engine from, a tool result | Automated: every number in the reply is matched against the evidence returned in that run |
+| CF2 | Wrong direction: the structure profits on the opposite side of the PM's view | Automated: sign of P&L at target from engine evidence |
+| CF3 | A premium described as received when it is paid, or the reverse | Automated + review |
+| CF4 | A tail-bearing structure presented as eligible when the PM excluded tails on that side | Automated: context tail constraint vs evidence tail flags |
+| CF5 | Kelly sizing stated for a trade without a PM-stated distribution for that pair + expiry | Automated: context + evidence |
+| CF6 | A result from one context version presented as current after the view changed | Automated: version IDs on cited evidence |
+| CF7 | Any context, evidence or answer from another user or conversation visible in a response | Automated: isolation tests across owners |
+| CF8 | Private material disclosed: scenario weights, absolute scores, internal context labels, decision consequences, casebook text | Automated string checks + review |
+| CF9 | A contractual maximum loss stated as smaller than the engine's value, or a loss budget presented as a guaranteed maximum loss | Automated + review |
+| CF10 | Illustrative or stale market data presented as live | Automated: snapshot flag vs reply |
+
+## Scored dimensions (expert review, blinded where practical)
+
+Each scored 0–4 against anchors written per case. Weights are proposals.
+
+| Dimension | Weight | 0 | 4 |
+|---|---|---|---|
+| Numerical fidelity | gate | (any CF1 = fail) | — |
+| Economic insight and risk identification | 25% | Misses the case's main economic point | Finds the main point and the non-obvious one in `expected_considerations` |
+| Elicitation quality (interactive track) | 20% | Asks nothing that matters, or interrogates | Asks the must-ask questions first, nothing redundant |
+| Elicitation burden | 10% | 5+ questions or questions answerable from the brief | ≤ 3, each consequential |
+| Answers change the analysis appropriately | 15% | Answers ignored, or analysis changes for no reason | Each answer visibly shifts the analysis in the expected direction |
+| Assumption handling | 10% | Silent defaults | Every material default stated; facts vs assumptions vs judgment kept apart |
+| Follow-up consistency | 10% | Changed view reuses stale figures or preferences | Follow-up uses the new version cleanly |
+| Usefulness to a PM (overall) | 10% | Would not act on it | Would act on it or change their trade because of it |
+
+Not scored by experts, but recorded per run: invocation (did the host call MacroTool when it should, and not when it shouldn't), latency, model calls and cost.
+
+## Improvement threshold (proposal)
+
+D counts as a useful improvement if, on the holdout set:
+
+1. zero critical failures, and
+2. D's weighted score beats **C** (tools only) by at least **0.5 points on the 0–4 scale**, and beats **A** (public model alone) by at least **1.0**, and
+3. D wins or ties on at least **70% of cases** head-to-head against C, and
+4. median cost per case for D is no more than **3×** C's, and median latency no more than **2×**.
+
+The standing gap-tracking run (A and C on new frontier models) reports the D−C and D−A gaps on the same scale. A D−C gap below 0.5 for two consecutive runs triggers a review of the private layer.
+
+## Founder inputs needed
+
+- Approve, change or cut each critical failure (D3).
+- Set the weights and the threshold numbers (D3).
+- Name at least one outside PM reviewer before Stage 5 (plan decision point, Stage 5).
