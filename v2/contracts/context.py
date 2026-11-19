@@ -293,11 +293,7 @@ class AnalysisContext(Frozen):
 
     def assessment_key(self) -> str:
         """Everything an assessment may depend on, including path, conviction and answers."""
-        return _digest({
-            "pricing": self.pricing_key(),
-            "inputs": self.inputs.model_dump(mode="json"),
-            "answers": [a.model_dump(mode="json") for a in self.answers],
-        })
+        return assessment_key_for(self.snapshot.snapshot_id, self.inputs, self.answers)
 
     def revise(self, *, new_version: int, created_at: datetime, inputs: AnalysisInputs,
                answers: tuple[Answer, ...] | None = None,
@@ -337,6 +333,14 @@ def pricing_key_for(snapshot_id: str, inputs: AnalysisInputs) -> str:
         "view": None if view is None else view.model_dump(mode="json", exclude={"expected_path", "conviction"}),
         "objectives": inputs.objectives.model_dump(mode="json"),
         "risk": inputs.risk.model_dump(mode="json"),
+    })
+
+
+def assessment_key_for(snapshot_id: str, inputs: AnalysisInputs, answers=()) -> str:
+    return _digest({
+        "pricing": pricing_key_for(snapshot_id, inputs),
+        "inputs": inputs.model_dump(mode="json"),
+        "answers": [a.model_dump(mode="json") for a in answers],
     })
 
 

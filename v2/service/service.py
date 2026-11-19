@@ -59,10 +59,13 @@ class _Refused(Exception):
 class MacroToolService:
     def __init__(self, market: MarketData, config: ConfigProvider, store=None, *,
                  clock: Callable[[], datetime] | None = None, new_id: Callable[[str], str] | None = None,
-                 elicitation_rules: dict | None = None):
+                 elicitation_rules: dict | None = None, assessment_model=None):
         from v2.service.store import InMemoryStore
 
         self._rules = elicitation_rules
+        # None = assessment not configured (no surprise API spend). Production passes
+        # v2.private.assessment.AnthropicAssessmentModel().
+        self.assessment_model = assessment_model
         self.market = market
         self.config = config
         self.store = store or InMemoryStore()
@@ -71,9 +74,12 @@ class MacroToolService:
 
     # ------------------------------------------------------------ shared bits
 
-    def _versions(self, bundle) -> Versions:
+    def _versions(self, bundle, models=()) -> Versions:
+        from v2.private import private_layer_version
+
         return Versions(service=SERVICE_VERSION, contracts=CONTRACTS_VERSION, engine=engine_version(),
-                        engine_config=bundle.version, snapshot_id=self.market.ref.snapshot_id)
+                        engine_config=bundle.version, snapshot_id=self.market.ref.snapshot_id,
+                        private_layer=private_layer_version(), models=tuple(models))
 
     def _select(self, req, caller: Owner):
         """→ (inputs, stamp, context|None, field_sources). Raises _Refused."""
@@ -151,6 +157,7 @@ class MacroToolService:
                 raise _Refused("unsupported", [*trade.notices,
                                                Notice(code=e.code, severity="error", message=e.message)])
             self.store.put_evidence(caller, evidence)
+            self.store.put_spec(caller, evidence.evidence_id, req.structure)
             return PriceStructureResult(
                 request_id=request_id, status="complete", versions=self._versions(bundle),
                 assumptions=tuple(trade.assumptions), notices=(*trade.notices, *notices),
@@ -174,7 +181,7 @@ class MacroToolService:
             facade = EngineFacade(self.market, bundle)
             trade = self._resolve(facade, inputs, sources)
             try:
-                scenarios, candidates, exclusions, basis, notices = facade.compare(
+                scenarios, candidates, exclusions, basis, notices, specs = facade.compare_with_specs(
                     trade, req.candidates, include_vanilla=req.include_vanilla,
                     engine_alternatives=req.engine_alternatives, stamp=stamp,
                 )
@@ -183,6 +190,8 @@ class MacroToolService:
                                                Notice(code=e.code, severity="error", message=e.message)])
             for c in candidates:
                 self.store.put_evidence(caller, c.structure)
+            for evidence_id, spec in specs.items():
+                self.store.put_spec(caller, evidence_id, spec)
             self.store.put_evidence(caller, scenarios)
             failed_request = any(n.severity == "error" for n in notices)
             return CompareStructuresResult(
@@ -202,15 +211,61 @@ class MacroToolService:
     # ---------------------------------------------------------- assess_trade
 
     def assess_trade(self, req: AssessTradeRequest, caller: Owner) -> AssessTradeResult:
+        from v2.contracts.common import ModelUse
+        from v2.contracts.context import assessment_key_for
+        from v2.contracts.structures import StructureEvidence
+        from v2.private.assessment import Assessor
+
         bundle = self.config.current()
-        return AssessTradeResult(
-            request_id=self._new_id("req"), context_id=req.context.context_id if req.context else None,
-            context_version=req.context.version if req.context else None, status="unsupported",
-            versions=self._versions(bundle), assessment_id=self._new_id("as"), assessment_key="",
-            notices=(Notice(code="NOT_YET_AVAILABLE", severity="error",
-                            message="Specialist assessment arrives in Stage 3."),),
-            budget=Budget(model_calls=0, engine_calls=0, model_call_limit=0, engine_call_limit=0),
-        )
+        request_id = self._new_id("req")
+        stamp = ctx = None
+        empty_budget = Budget(model_calls=0, engine_calls=0, model_call_limit=0, engine_call_limit=0)
+        try:
+            inputs, stamp, ctx, sources = self._select(req, caller)
+            if self.assessment_model is None:
+                raise _Refused("unsupported", [Notice(code="ASSESSMENT_NOT_CONFIGURED", severity="error",
+                                                      message="Specialist assessment is not enabled on this service.")])
+            facade = EngineFacade(self.market, bundle)
+            trade = self._resolve(facade, inputs, sources)
+            spec, subject_id = req.subject_structure, None
+            if req.subject_evidence_id is not None:
+                held = self.store.get_evidence(caller, req.subject_evidence_id)
+                if not isinstance(held, StructureEvidence):
+                    raise _Refused("failed", [Notice(code="EVIDENCE_NOT_FOUND", severity="error",
+                                                     message="No priced structure with that evidence ID for this user.")])
+                if held.pricing_key != stamp.pricing_key:
+                    raise _Refused("needs_input", [Notice(
+                        code="EVIDENCE_STALE", severity="warning", refers_to=(held.evidence_id,),
+                        message="That structure was priced for a different version of the trade; price it again "
+                                "for the current version first.")])
+                spec = self.store.get_spec(caller, held.evidence_id)
+                subject_id = None if spec is not None else held.evidence_id
+            try:
+                outcome = Assessor(self.assessment_model).assess(
+                    facade, trade, stamp, subject_spec=spec, subject_evidence_id=subject_id,
+                    focus=req.focus, engine_calls_so_far=1)
+            except Unsupported as e:
+                raise _Refused("unsupported", [*trade.notices, Notice(code=e.code, severity="error", message=e.message)])
+            for ev in outcome.evidence:
+                self.store.put_evidence(caller, ev)
+            key = ctx.assessment_key() if ctx else assessment_key_for(self.market.ref.snapshot_id, inputs)
+            models = (ModelUse(role="assessment", model_id=outcome.model_id or self.assessment_model.model_id,
+                               calls=outcome.model_calls),)
+            return AssessTradeResult(
+                request_id=request_id, status="partial" if outcome.partial else "complete",
+                versions=self._versions(bundle, models), assumptions=tuple(trade.assumptions),
+                notices=(*trade.notices, *outcome.notices), resolved_view=trade.resolved_view,
+                market=facade.market_evidence(trade, stamp), assessment_id=self._new_id("as"),
+                assessment_key=key, points=tuple(outcome.points), evidence=tuple(outcome.evidence),
+                disagrees_with_ranking=outcome.disagrees_with_ranking, budget=outcome.budget,
+                **self._ctx_fields(ctx, stamp),
+            )
+        except _Refused as r:
+            return AssessTradeResult(
+                request_id=request_id, status=r.status, versions=self._versions(bundle), notices=r.notices,
+                mismatches=r.mismatches, assessment_id=self._new_id("as"), assessment_key="",
+                budget=empty_budget, **self._ctx_fields(r.context or ctx, stamp),
+            )
 
     # ------------------------------------------------------- prepare_analysis
 

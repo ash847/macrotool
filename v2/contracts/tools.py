@@ -256,6 +256,11 @@ class AssessmentPoint(Frozen):
     figures: tuple[FigureRef, ...] = ()
     evidence_refs: tuple[str, ...] = Field(default=(), description="Evidence backing a non-numeric fact.")
     alternative_ref: str | None = Field(default=None, description="Evidence ID of the alternative, if any.")
+    rendered: str | None = Field(
+        default=None,
+        description="The statement with each {fig:n} filled in by the service from the cited evidence field. "
+                    "Never written by a model.",
+    )
 
     @model_validator(mode="after")
     def _facts_cite_evidence(self):

@@ -37,6 +37,7 @@ class InMemoryStore:
         self._latest: dict[str, int] = {}
         self._elicitation: dict[tuple[str, int], ElicitationState] = {}
         self._evidence: dict[tuple[str, str, str], BaseModel] = {}
+        self._specs: dict[tuple[str, str, str], BaseModel] = {}
 
     # --- contexts -----------------------------------------------------------
 
@@ -87,3 +88,11 @@ class InMemoryStore:
 
     def get_evidence(self, caller: Owner, evidence_id: str) -> BaseModel | None:
         return self._evidence.get((caller.tenant_id, caller.user_id, evidence_id))
+
+    def put_spec(self, caller: Owner, evidence_id: str, spec: BaseModel) -> None:
+        """The StructureSpec that produced a requested structure's evidence (to re-assess it later)."""
+        with self._lock:
+            self._specs[(caller.tenant_id, caller.user_id, evidence_id)] = spec
+
+    def get_spec(self, caller: Owner, evidence_id: str) -> BaseModel | None:
+        return self._specs.get((caller.tenant_id, caller.user_id, evidence_id))

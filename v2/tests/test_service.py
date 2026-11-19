@@ -27,7 +27,6 @@ from v2.contracts.context import (
 from v2.contracts.elicitation import Answer
 from v2.contracts.structures import StructureSpec
 from v2.contracts.tools import (
-    AssessTradeRequest,
     CompareStructuresRequest,
     PrepareAnalysisRequest,
     PriceStructureRequest,
@@ -289,12 +288,6 @@ def test_evidence_is_stored_per_owner(svc):
     r = svc.price_structure(PriceStructureRequest(context=_ref(v1), structure=StructureSpec(grammar="vanilla 25d")), ME)
     assert svc.store.get_evidence(ME, r.evidence.evidence_id) == r.evidence
     assert svc.store.get_evidence(Owner(tenant_id="fund-b", user_id="pm-1"), r.evidence.evidence_id) is None
-
-
-def test_assess_trade_is_not_available_yet(svc):
-    v1 = _brl(svc)
-    r = svc.assess_trade(AssessTradeRequest(context=_ref(v1)), ME)
-    assert r.status == "unsupported" and r.notices[0].code == "NOT_YET_AVAILABLE"
 
 
 def test_analysis_waits_for_an_open_blocking_question(svc):

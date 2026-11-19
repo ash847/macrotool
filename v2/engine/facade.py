@@ -370,6 +370,16 @@ class EngineFacade:
             raise Unsupported("TARGET_REQUIRED",
                               "Comparing structures needs a target level away from the forward: "
                               "the scenarios are built around it.")
+        return self.compare_with_specs(trade, specs, include_vanilla=include_vanilla,
+                                       engine_alternatives=engine_alternatives, stamp=stamp)[:5]
+
+    def compare_with_specs(self, trade: ResolvedTrade, specs: tuple[StructureSpec, ...], *, include_vanilla: bool,
+                           engine_alternatives: int, stamp: Stamp):
+        """As ``compare``, plus {evidence_id: StructureSpec} for the requested candidates."""
+        if trade.frame is None:
+            raise Unsupported("TARGET_REQUIRED",
+                              "Comparing structures needs a target level away from the forward: "
+                              "the scenarios are built around it.")
         with pinned_config(self.bundle):
             return self._compare(trade, specs, include_vanilla, engine_alternatives, stamp)
 
@@ -416,15 +426,17 @@ class EngineFacade:
                                   message="A candidate could not be sized, so it is ranked last."))
 
         fit = self._fit_pct(trade)
-        candidates = []
+        candidates, spec_by_id = [], {}
         for rank, s in enumerate(scored, 1):
             ev = self._evidence(trade, s, stamp)
+            if s.spec is not None:
+                spec_by_id[ev.evidence_id] = s.spec
             pos, neg = self._attribution(s)
             candidates.append(CandidateResult(
                 structure=ev, pnl_by_cell=self._cell_pnl(trade, s), origin=s.origin, rank=rank,
                 fit_pct=fit.get(s.family), contributors=pos, detractors=neg,
             ))
-        return self._scenario_set(trade, stamp), candidates, exclusions, basis, notices
+        return self._scenario_set(trade, stamp), candidates, exclusions, basis, notices, spec_by_id
 
     def _vanilla_reference(self, trade: ResolvedTrade) -> _Scored | None:
         """Best-scoring vanilla from the engine's curated menu (ATMF … 10Δ)."""
