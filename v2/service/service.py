@@ -58,9 +58,11 @@ class _Refused(Exception):
 
 class MacroToolService:
     def __init__(self, market: MarketData, config: ConfigProvider, store=None, *,
-                 clock: Callable[[], datetime] | None = None, new_id: Callable[[str], str] | None = None):
+                 clock: Callable[[], datetime] | None = None, new_id: Callable[[str], str] | None = None,
+                 elicitation_rules: dict | None = None):
         from v2.service.store import InMemoryStore
 
+        self._rules = elicitation_rules
         self.market = market
         self.config = config
         self.store = store or InMemoryStore()
@@ -270,12 +272,29 @@ class MacroToolService:
 
         stamp = Stamp(ctx.context_id, ctx.version, ctx.pricing_key())
         defaults = tuple(a for a in trade.assumptions if a.source == "default")
+
+        # Private specialist questions (Stage 3): only those whose answer could change the analysis.
+        from v2.private.elicitation import Elicitor, question_id
+        closed = {r["issue"] for r in self.elicitor_rules()["rules"]
+                  if question_id(r["issue"]) in {a.question_id for a in ctx.answers}}
+        run = Elicitor(facade, rules=self.elicitor_rules()).run(ctx.inputs, ctx.field_sources, trade, closed)
+        questions = tuple(run.questions)
+        if questions:
+            self.store.put_elicitation(ElicitationState(context_id=ctx.context_id, version=ctx.version,
+                                                        questions=questions))
+        blocking = any(q.blocking for q in questions)
+        readiness = "blocked" if blocking else ("ready_with_defaults" if defaults or questions else "ready")
         return PrepareAnalysisResult(
-            status="complete", readiness="ready_with_defaults" if defaults else "ready",
+            status="needs_input" if blocking else "complete", readiness=readiness,
+            questions=tuple(q.for_host() for q in questions), unresolved=tuple(q.reason for q in questions),
             assumptions=tuple(trade.assumptions), safe_defaults=defaults,
             notices=(*notices, *trade.notices), resolved_view=trade.resolved_view,
             market=facade.market_evidence(trade, stamp), context_summary=_summary(trade), **common,
         )
+
+    def elicitor_rules(self) -> dict:
+        from v2.private.elicitation import load_rules
+        return self._rules if self._rules is not None else load_rules()
 
     def _apply_updates(self, prev, req: PrepareAnalysisRequest, caller):
         """Merge partial updates and answers into the previous inputs.
@@ -296,9 +315,12 @@ class MacroToolService:
         for key in vc:
             sources[f"view.{key}"] = "host_inline"
 
-        # Answers to the service's own questions.
+        # Answers to questions asked on the referenced version.
         state = self.store.get_elicitation(prev.context_id, prev.version, caller) if prev is not None else None
         asked = {q.question_id: q for q in (state.questions if state else ())}
+        objectives = base.objectives.model_dump()
+        risk = base.risk.model_dump()
+        sections = {"view": view, "objectives": objectives, "risk": risk}
         for answer in req.answers:
             q = asked.get(answer.question_id)
             if q is None:
@@ -309,6 +331,16 @@ class MacroToolService:
                 sources["view.stated_direction"] = "pm_confirmed"
             elif q.issue == "direction_conflict" and answer.option_id == "keep_direction" and "target" not in vc:
                 issue = "new_target"
+            elif answer.option_id is not None:
+                rule = next((r for r in self.elicitor_rules()["rules"] if r["issue"] == q.issue), None)
+                option = next((o for o in (rule or {}).get("options", []) if o["option_id"] == answer.option_id), None)
+                if option is None:
+                    raise _Refused("unsupported", [Notice(code="UNKNOWN_OPTION", severity="error",
+                                                          message=f"'{answer.option_id}' is not an option of "
+                                                                  f"{answer.question_id}.")])
+                for section, fields in option["update"].items():
+                    sections[section].update(fields)
+                    sources.update({f"{section}.{k}": "pm_confirmed" for k in fields})
 
         new_view = None
         if view:
@@ -322,12 +354,10 @@ class MacroToolService:
         elif prev is None or base.view is None:
             issue = issue or "view"
 
-        objectives = base.objectives.model_dump()
         if req.objectives:
             upd = req.objectives.model_dump(exclude_none=True)
             objectives.update(upd)
             sources.update({f"objectives.{k}": "host_inline" for k in upd})
-        risk = base.risk.model_dump()
         if req.risk:
             upd = req.risk.model_dump(exclude_none=True, exclude={"clear_distribution"})
             risk.update(upd)

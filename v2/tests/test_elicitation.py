@@ -1,0 +1,153 @@
+"""Private elicitation: ask only what could change the analysis, never twice, never leak the method."""
+
+from __future__ import annotations
+
+import copy
+from datetime import date
+
+import pytest
+
+from v2.contracts.common import ContextRef
+from v2.contracts.context import ObjectivesUpdate, Owner, RiskUpdate, TargetLevel, ViewUpdate
+from v2.contracts.elicitation import Answer, AnswerOption, Question
+from v2.contracts.tools import PrepareAnalysisRequest
+from v2.engine.config import LocalConfigProvider
+from v2.engine.market import MarketData
+from v2.private.elicitation import Elicitor, RulesSelector, load_rules
+from v2.private.elicitation.elicitor import Candidate
+from v2.service import MacroToolService
+
+ME = Owner(tenant_id="fund-a", user_id="pm-1")
+FEB = date(2027, 2, 19)
+
+
+@pytest.fixture(scope="module")
+def market():
+    return MarketData.load()
+
+
+@pytest.fixture
+def svc(market):
+    return MacroToolService(market, LocalConfigProvider())
+
+
+def _prepare(svc, pair="USDBRL", expiry=FEB, level=5.60, **kw):
+    return svc.prepare_analysis(PrepareAnalysisRequest(
+        view_change=ViewUpdate(pair=pair, expiry=expiry, target=TargetLevel(level=level)), **kw), ME)
+
+
+def _ref(r):
+    return ContextRef(context_id=r.context_id, version=r.context_version)
+
+
+def test_asks_about_tails_when_the_answer_changes_the_top_pick(svc):
+    r = _prepare(svc)
+    assert [q.question_id for q in r.questions] == ["q-tail-side"]
+    q = r.questions[0]
+    assert not q.blocking and q.default_if_unanswered and q.answer_kind == "choice"
+    assert [o.label for o in q.options][0] == "Not if USDBRL falls"
+    assert r.readiness == "ready_with_defaults" and r.status == "complete"
+
+
+def test_skips_the_question_when_every_answer_gives_the_same_top_pick(svc):
+    r = _prepare(svc, pair="USDJPY", expiry=date(2026, 12, 18), level=140.0)
+    assert r.questions == ()
+
+
+def test_a_stated_tail_preference_is_not_asked_about(svc):
+    r = _prepare(svc, objectives=ObjectivesUpdate(tail_constraint="both"))
+    assert "q-tail-side" not in {q.question_id for q in r.questions}
+
+
+def test_an_answer_updates_the_context_and_closes_the_question(svc):
+    r1 = _prepare(svc)
+    r2 = svc.prepare_analysis(PrepareAnalysisRequest(
+        context=_ref(r1), answers=(Answer(question_id="q-tail-side", option_id="against_view"),)), ME)
+    ctx = svc.store.get_context(r2.context_id, r2.context_version, ME)
+    assert ctx.inputs.objectives.tail_constraint == "against_view"
+    assert ctx.field_sources["objectives.tail_constraint"] == "pm_confirmed"
+    assert r2.questions == ()
+
+
+def test_a_declined_question_is_not_asked_again(svc):
+    r1 = _prepare(svc)
+    r2 = svc.prepare_analysis(PrepareAnalysisRequest(
+        context=_ref(r1), answers=(Answer(question_id="q-tail-side", declined=True),)), ME)
+    assert r2.questions == ()
+    assert svc.store.get_context(r2.context_id, r2.context_version, ME).inputs.objectives.tail_constraint == "none"
+    r3 = svc.prepare_analysis(PrepareAnalysisRequest(
+        context=_ref(r2), objectives=ObjectivesUpdate(primary_objective="Keep cost low")), ME)
+    assert r3.questions == ()
+
+
+def test_an_unknown_option_is_refused(svc):
+    r1 = _prepare(svc)
+    r2 = svc.prepare_analysis(PrepareAnalysisRequest(
+        context=_ref(r1), answers=(Answer(question_id="q-tail-side", option_id="sometimes"),)), ME)
+    assert r2.readiness == "unsupported" and r2.notices[0].code == "UNKNOWN_OPTION"
+
+
+def test_kelly_without_a_distribution_asks_for_one(svc):
+    r = _prepare(svc, risk=RiskUpdate(sizing_method="kelly"),
+                 objectives=ObjectivesUpdate(tail_constraint="none"))
+    q = next(q for q in r.questions if q.question_id == "q-kelly-distribution")
+    assert q.answer_kind == "context_field" and q.context_field == "risk.distribution"
+    assert "fixed loss" in q.default_if_unanswered
+
+
+def test_disabled_rules_are_never_asked(svc):
+    r = _prepare(svc)  # no capital, no loss budget, no path: D5 and D6 rules are off
+    assert not {"q-risk-budget", "q-expected-path"} & {q.question_id for q in r.questions}
+
+
+def test_nothing_private_reaches_the_host(svc):
+    r = _prepare(svc, risk=RiskUpdate(sizing_method="kelly"))
+    text = r.model_dump_json()
+    for rule in load_rules()["rules"]:
+        assert rule["decision_consequence"] not in text
+        assert rule["source"] not in text
+    assert "decision_consequence" not in text and '"issue"' not in text
+
+
+def test_the_private_records_are_kept_server_side(svc):
+    r = _prepare(svc)
+    state = svc.store.get_elicitation(r.context_id, r.context_version, ME)
+    assert state.questions[0].issue == "tail_side" and state.questions[0].decision_consequence
+
+
+def test_untestable_questions_are_kept_and_the_budget_is_respected(market):
+    from v2.contracts.context import AnalysisInputs, PmView
+    from v2.engine.facade import EngineFacade
+
+    facade = EngineFacade(market, LocalConfigProvider().current())
+    inputs = AnalysisInputs(view=PmView(pair="USDBRL", expiry=FEB, target=TargetLevel(level=5.6)))
+    run = Elicitor(facade, engine_call_limit=0).run(inputs, {}, facade.resolve(inputs), set())
+    assert run.engine_calls == 0
+    assert [q.question_id for q in run.questions] == ["q-tail-side"]
+    assert run.considered[0].material is None
+
+
+def test_rules_selector_orders_by_priority_and_caps():
+    def cand(issue, priority, material):
+        q = Question(question_id=f"q-{issue}", issue=issue, wording="w", priority=1, reason="r", blocking=False,
+                     decision_consequence="c")
+        return Candidate({"issue": issue, "priority": priority}, q, material)
+
+    chosen = RulesSelector().select(
+        [cand("a", 30, True), cand("b", 10, None), cand("c", 20, False), cand("d", 5, True), cand("e", 40, True)], 3)
+    assert [c.rule["issue"] for c in chosen] == ["d", "b", "a"]
+
+
+def test_rules_file_is_well_formed():
+    rules = load_rules()
+    assert rules["max_questions_per_round"] <= 3
+    for rule in rules["rules"]:
+        q = Question(question_id="q", issue=rule["issue"], wording=rule["wording"], priority=1,
+                     reason=rule["reason"], blocking=rule["blocking"], answer_kind=rule["answer_kind"],
+                     options=tuple(AnswerOption(option_id=o["option_id"], label=o["label"])
+                                   for o in rule.get("options", ())),
+                     context_field=rule.get("context_field"), decision_consequence=rule["decision_consequence"])
+        assert q.for_host()
+        assert rule["materiality"] in {"top_pick_changes", "always"}
+        for option in rule.get("options", ()):
+            assert set(option["update"]) <= {"view", "objectives", "risk"}

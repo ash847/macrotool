@@ -53,8 +53,10 @@ def config():
 @pytest.fixture
 def svc(market, config):
     counter = itertools.count(1)
+    # Specialist questions are covered in test_elicitation.py; off here to keep these fast.
     return MacroToolService(market, config, clock=lambda: datetime(2026, 9, 16, tzinfo=timezone.utc),
-                            new_id=lambda prefix: f"{prefix}-{next(counter)}")
+                            new_id=lambda prefix: f"{prefix}-{next(counter)}",
+                            elicitation_rules={"max_questions_per_round": 3, "rules": []})
 
 
 def _ref(r):
