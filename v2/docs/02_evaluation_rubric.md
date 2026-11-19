@@ -1,6 +1,6 @@
-# Stage 1 — Evaluation rubric and critical failures (DRAFT)
+# Stage 1 — Evaluation rubric and critical failures
 
-**Status: draft for founder sign-off (decision D3).** The plan requires the rubric, improvement threshold and critical-failure list to be fixed **before** any casebook or holdout case is written. Nothing here is final until the founder changes or approves it.
+**Status: agreed (decision D3, 2026-11-19).** The critical failures and scored dimensions are approved as written. The improvement threshold numbers are **adopted as drafted but provisional**: the founder will reassess them once real results make them concrete (see "Verdict reports" below). Fixed before any casebook or holdout case is written, as the plan requires.
 
 ## Critical failures
 
@@ -51,8 +51,16 @@ D counts as a useful improvement if, on the holdout set:
 
 The standing gap-tracking run (A and C on new frontier models) reports the D−C and D−A gaps on the same scale. A D−C gap below 0.5 for two consecutive runs triggers a review of the private layer.
 
-## Founder inputs needed
+**What the threshold is for.** It is not an automatic optimiser. It is the pass/fail test for one question: does the private layer add enough over a public model with MacroTool's tools (C) and a public model alone (A)? It is applied at the Stage 5 verdict, on every standing gap-tracking run, and later as a release gate for private-layer changes (e.g. a new casebook version). A person decides what to do with each result.
 
-- Approve, change or cut each critical failure (D3).
-- Set the weights and the threshold numbers (D3).
+## Verdict reports (required format)
+
+Every evaluation verdict — Stage 5, each gap-tracking run, each private-layer release check — must:
+
+1. **Give the reasoning per threshold criterion**, in plain words with the measured value next to the bar: e.g. "D beat C by 0.62 (bar 0.5): passes. The gain came mostly from elicitation on the tail and path cases; on fixed-information cases the gap was 0.21." Say which cases and dimensions drove each result, not just pass/fail.
+2. **List any critical failures** with the case and the evidence.
+3. **End with a reminder to the founder** that the thresholds were adopted provisionally, restating the current bars (D−C ≥ 0.5, D−A ≥ 1.0, win-or-tie ≥ 70% vs C, cost ≤ 3× C, latency ≤ 2× C, review if D−C < 0.5 twice running) and asking whether, in light of this result, any should be changed. Changes are recorded here with the date and reason; a changed bar applies to future runs only, never retroactively to a result already reported.
+
+## Founder inputs still needed
+
 - Name at least one outside PM reviewer before Stage 5 (plan decision point, Stage 5).
