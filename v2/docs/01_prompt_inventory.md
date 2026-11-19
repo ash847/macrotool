@@ -24,7 +24,7 @@ The biggest single change: a lot of today's prompt exists to stop the model from
 | 1 | Iron rule: never compute, interpolate or invent a number; every number verbatim from a tool result | **Public guidance** + applies to private layer | Also enforced in the private layer: assessments cite numbers by evidence ID only. |
 | 2 | Direction convention (`base_higher` / `base_lower`, relative to ccy1) | **Public guidance** + **Contract** (enum) | |
 | 3 | Target level vs magnitude; never guess direction from a level; % moves default to spot | **Public guidance** + **Contract** | V2 view schema makes target level, % move and pure direction three distinct shapes. |
-| 4 | Structure grammar: bare number = strike; deltas marked Δ; copy PM's numbers; preserve ratios | **Public guidance** + **Contract** | V2 takes typed legs (`strike` / `delta` / `atmf` / …), so the strike-vs-delta ambiguity is resolved by the field, not by a sentence. Grammar strings stay accepted as a convenience. |
+| 4 | Structure grammar: bare number = strike; deltas marked Δ; copy PM's numbers; preserve ratios | **Public guidance** + **Contract** | V2 takes a family plus typed slots, each with an anchor (`strike` / `delta` / `atmf` / …), so the strike-vs-delta ambiguity is resolved by the field, not by a sentence. Grammar strings stay accepted as a convenience. |
 | 5 | European digital is base-ccy cash-or-nothing; quote target net P&L, not "100%" | **Public guidance** | |
 | 6 | Amounts carry the real currency code, never "base ccy" | **Public guidance** + **Contract** | Every money field in V2 carries `currency`. |
 | 7 | Payoff geometry: relay the PAYOFF line, never author geometry, breakevens, debit/credit | **Public guidance** | Engine already authors it (`knowledge_engine/payoff_profile.py`). |
@@ -41,7 +41,7 @@ The biggest single change: a lot of today's prompt exists to stop the model from
 | 18 | Tail and capped-upside filter definitions (verified finite max loss; capped = vanilla only) | **Engine** + **Public guidance** (definitions only) | Already enforced in `knowledge_engine/tail_policy.py`. |
 | 19 | Context guidance, findings, "what separated the top pick": synthesise into a desk view | **Private assessment** | This is the core of the judgment layer. |
 | 20 | Never reveal scenario weights, scores, formulas or internal regime labels | **Contract** | V2 results simply don't contain them. A prompt rule is then a backstop, not the guard. |
-| 21 | Normalised contribution shares and fit % are approved public output | **Contract** | Listed as allowed fields in the result schema. |
+| 21 | Normalised contribution shares and fit % are approved public output | **Contract** | `CandidateResult.contributors` / `detractors` / `fit_pct`, on every candidate (comparisons are always ranked, D11). |
 | 22 | "Do not ask the PM for a dollar budget" | **Changes in V2 — founder decision** | V2 plans to size "from explicit risk assumptions", which may mean asking for a risk budget. See D5. |
 | 23 | REFRESHED / SETTINGS UPDATED supersede earlier packs | **Contract** | Replaced by context versions: every result names the version it used. |
 | 24 | Shortlist references, stale ranks, "never reuse an old reference" | **Contract** | Replaced by `context_id` + version + evidence IDs. |

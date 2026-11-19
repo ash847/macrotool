@@ -3,36 +3,73 @@
 The MCP adapter builds each tool's input schema from the request model's
 ``model_json_schema()``. The direct-call path uses the same models, so both
 produce the same analytical outputs.
+
+How a read tool (price / compare / assess) finds its trade:
+
+* ``context`` only — analyse that stored version.
+* ``inputs`` only — analyse the inline trade without storing or eliciting
+  anything. This is how the numerical tools run without the private layer
+  (evaluation configuration C), and how a host that lost the ID carries on.
+* both — the inline inputs are checked against the stored version; any
+  disagreement comes back as ``mismatches`` and nothing is analysed.
+* ``restatement`` — a lighter check (pair, expiry, target, direction) beside a
+  ``context``. Never a change: changes go through ``prepare_analysis``.
 """
 
 from __future__ import annotations
 
-from datetime import date
 from typing import Literal
 
 from pydantic import Field, model_validator
 
-from v2.contracts.common import Assumption, ContextRef, Frozen, ResultEnvelope
-from v2.contracts.context import ExpectedPath, Objectives, Target
+from v2.contracts.common import (
+    Assumption,
+    ContextRef,
+    FigureRef,
+    Frozen,
+    Money,
+    Notice,
+    ResultEnvelope,
+    check_figure_text,
+)
+from v2.contracts.context import (
+    AnalysisInputs,
+    ObjectivesUpdate,
+    RiskUpdate,
+    ViewRestatement,
+    ViewUpdate,
+)
 from v2.contracts.elicitation import Answer, HostQuestion
-from v2.contracts.structures import StructureEvidence, StructureSpec
+from v2.contracts.structures import (
+    EvidenceStamp,
+    MarketEvidence,
+    ResolvedView,
+    StructureEvidence,
+    StructureSpec,
+)
 
 MAX_QUESTIONS_PER_ROUND = 3
 
 
-class ViewRestatement(Frozen):
-    """What the host believes the trade is, in its own words.
+class _TradeSelector(Frozen):
+    context: ContextRef | None = Field(default=None, description="A stored context version.")
+    inputs: AnalysisInputs | None = Field(default=None, description="The trade inline, when there is no context.")
+    restatement: ViewRestatement | None = Field(default=None, description="A check against `context`; never a change.")
 
-    Hosts sometimes lose or paraphrase IDs. When a request carries both a
-    ``ContextRef`` and a restatement that disagree, the service reports the
-    mismatch (notice ``CONTEXT_MISMATCH``) instead of trusting either.
-    """
+    @model_validator(mode="after")
+    def _has_trade(self):
+        if self.context is None and self.inputs is None:
+            raise ValueError("give a context, the inputs inline, or both")
+        if self.inputs is not None and self.inputs.view is None:
+            raise ValueError("inline inputs need a view")
+        if self.restatement is not None and self.context is None:
+            raise ValueError("a restatement is checked against a context; send `inputs` instead")
+        return self
 
-    pair: str | None = Field(default=None, pattern=r"^[A-Z]{6}$")
-    expiry: date | None = None
-    horizon_days: int | None = Field(default=None, gt=0, description="Alternative to expiry; resolved to a date.")
-    target: Target | None = None
-    expected_path: ExpectedPath | None = None
+
+class _AnalysisResult(ResultEnvelope):
+    resolved_view: ResolvedView | None = None
+    market: MarketEvidence | None = None
 
 
 # --- prepare_analysis --------------------------------------------------------
@@ -41,44 +78,63 @@ class ViewRestatement(Frozen):
 class PrepareAnalysisRequest(Frozen):
     context: ContextRef | None = Field(default=None, description="Omit to start a new analysis.")
     brief: str | None = Field(default=None, description="The PM's request in their words.")
-    view: ViewRestatement | None = None
-    objectives: Objectives | None = None
+    view_change: ViewUpdate | None = Field(default=None, description="Only the fields that change.")
+    objectives: ObjectivesUpdate | None = Field(default=None, description="Only the fields that change.")
+    risk: RiskUpdate | None = Field(default=None, description="Only the fields that change.")
     answers: tuple[Answer, ...] = ()
 
     @model_validator(mode="after")
     def _something(self):
-        if self.context is None and not (self.brief or self.view):
+        if self.context is None and not (self.brief or self.view_change):
             raise ValueError("a new analysis needs a brief or a view")
+        if self.context is None and self.answers:
+            raise ValueError("answers refer to questions of an existing context")
         return self
 
 
-class PrepareAnalysisResult(ResultEnvelope):
-    readiness: Literal["blocked", "ready_with_defaults", "ready"]
+Readiness = Literal["blocked", "ready_with_defaults", "ready", "unsupported", "mismatch"]
+
+
+class PrepareAnalysisResult(_AnalysisResult):
+    readiness: Readiness
     questions: tuple[HostQuestion, ...] = Field(default=(), max_length=MAX_QUESTIONS_PER_ROUND)
     safe_defaults: tuple[Assumption, ...] = ()
     unresolved: tuple[str, ...] = Field(default=(), description="Open issues, in plain words.")
-    context_summary: str = Field(description="One-paragraph restatement of the trade the host can confirm.")
+    context_summary: str | None = Field(
+        default=None, description="One-paragraph restatement of the trade the host can confirm."
+    )
+    new_context: bool = Field(
+        default=False, description="True when a pair/direction change started a new context (see derived_from)."
+    )
+    derived_from: ContextRef | None = None
+    supported_pairs: tuple[str, ...] = Field(default=(), description="Pairs this service can analyse.")
 
     @model_validator(mode="after")
     def _consistent(self):
         blocking = any(q.blocking for q in self.questions)
-        if blocking and self.readiness != "blocked":
-            raise ValueError("a blocking question means readiness must be 'blocked'")
-        if self.readiness == "blocked" and not blocking:
-            raise ValueError("'blocked' needs at least one blocking question")
+        if blocking != (self.readiness == "blocked"):
+            raise ValueError("readiness is 'blocked' exactly when a blocking question is returned")
+        if bool(self.mismatches) != (self.readiness == "mismatch"):
+            raise ValueError("readiness is 'mismatch' exactly when mismatches are returned")
+        if self.readiness == "unsupported" and not any(n.severity == "error" for n in self.notices):
+            raise ValueError("'unsupported' needs an error notice saying why")
+        if self.readiness in ("ready", "ready_with_defaults") and not self.context_summary:
+            raise ValueError("a ready context needs a context_summary for the host to confirm")
+        if self.new_context != (self.derived_from is not None):
+            raise ValueError("new_context and derived_from go together")
+        if len({q.priority for q in self.questions}) != len(self.questions):
+            raise ValueError("question priorities must be distinct")
         return self
 
 
 # --- price_structure ---------------------------------------------------------
 
 
-class PriceStructureRequest(Frozen):
-    context: ContextRef
+class PriceStructureRequest(_TradeSelector):
     structure: StructureSpec
-    view: ViewRestatement | None = None
 
 
-class PriceStructureResult(ResultEnvelope):
+class PriceStructureResult(_AnalysisResult):
     evidence: StructureEvidence | None = None
 
 
@@ -87,60 +143,123 @@ class PriceStructureResult(ResultEnvelope):
 
 class ScenarioCell(Frozen):
     cell_id: str
+    row: str = Field(description="Time checkpoint, e.g. '2w', '25%T', '50%T', 'Expiry'.")
+    column: str = Field(description="Spot/vol rule, e.g. 'S', 'K', 'K−½σ', '−1σ', 'Δvol'.")
     label: str = Field(description="e.g. 'Target hit · 50%T', 'No move · Expiry'.")
+    time_fraction: float = Field(ge=0, le=1)
     spot: float
-    time_label: str
+    forward: float = Field(description="Scenario forward used for mark-to-market.")
+    vol_shift_pts: float = Field(description="Vol shock applied in this cell, vol points. 0 except the Δvol column.")
 
 
-class ScenarioSet(Frozen):
-    evidence_id: str
+class ScenarioSet(EvidenceStamp):
     cells: tuple[ScenarioCell, ...]
 
 
+class CellPnl(Frozen):
+    pct: float = Field(description="P&L as % of this candidate's notional.")
+    amount: Money = Field(description="P&L at this candidate's sized notional.")
+
+
+class ContributionShare(Frozen):
+    """Relative influence of one scenario on the result. Not a probability or a return."""
+
+    scenario: str
+    signed_share: float = Field(ge=-1, le=1)
+
+
 class CandidateResult(Frozen):
+    """One compared structure. Every comparison is ranked (D11): the PM's own trade
+    takes its place in the same order as the vanilla and the engine's alternatives."""
+
     structure: StructureEvidence
-    pnl_by_cell_pct: dict[str, float] = Field(description="Scenario P&L, % of trade notional, keyed by cell_id.")
-    rank: int | None = Field(default=None, description="Only when a scoring model was requested.")
+    pnl_by_cell: dict[str, CellPnl] = Field(description="Keyed by ScenarioCell.cell_id.")
     origin: Literal["requested", "vanilla_reference", "engine_alternative"]
+    rank: int = Field(ge=1, description="1 = best by scenario-weighted P&L.")
+    fit_pct: float | None = Field(
+        default=None, description="Family fit, % of maximum. Not a probability. None if the family has no fit score."
+    )
+    contributors: tuple[ContributionShare, ...] = ()
+    detractors: tuple[ContributionShare, ...] = ()
+
+
+# Public exclusion vocabulary. Engine-internal gate names never reach the host.
+ExclusionCode = Literal[
+    "pm_tail_constraint",
+    "pm_structure_constraint",
+    "target_required",
+    "target_too_close",
+    "target_too_far",
+    "smile_arbitrage",
+    "family_disabled",
+    "pricing_failed",
+    "not_applicable_to_view",
+]
 
 
 class Exclusion(Frozen):
     family: str
-    reason_code: str
-    reason: str
+    reason_code: ExclusionCode
+    reason: str = Field(description="Plain words; no internal labels or scores.")
 
 
-class CompareStructuresRequest(Frozen):
-    context: ContextRef
+class CompareStructuresRequest(_TradeSelector):
     candidates: tuple[StructureSpec, ...] = Field(default=(), max_length=8)
     include_vanilla: bool = True
-    engine_alternatives: int = Field(default=0, ge=0, le=5, description="How many supported alternatives to add.")
-    scoring_model: str | None = Field(default=None, description="Named scoring model; omit for no ranking.")
-    view: ViewRestatement | None = None
+    engine_alternatives: int = Field(
+        default=0, ge=0, le=5,
+        description=(
+            "How many supported alternatives to add, chosen by the engine's selector. "
+            "`alternatives_basis` says how."
+        ),
+    )
 
 
-class CompareStructuresResult(ResultEnvelope):
+class CompareStructuresResult(_AnalysisResult):
     scenarios: ScenarioSet | None = None
-    candidates: tuple[CandidateResult, ...] = ()
+    candidates: tuple[CandidateResult, ...] = Field(default=(), description="In rank order.")
     exclusions: tuple[Exclusion, ...] = ()
-    scoring_model: str | None = None
+    alternatives_basis: str | None = Field(
+        default=None, description="Plain statement of how engine alternatives were chosen. Set when any were added."
+    )
+
+    @model_validator(mode="after")
+    def _ranked(self):
+        if [c.rank for c in self.candidates] != list(range(1, len(self.candidates) + 1)):
+            raise ValueError("candidates are listed in rank order, ranked 1..n with no gaps or ties")
+        if any(c.origin == "engine_alternative" for c in self.candidates) and not self.alternatives_basis:
+            raise ValueError("engine alternatives need an alternatives_basis")
+        if self.scenarios is not None:
+            ids = {c.cell_id for c in self.scenarios.cells}
+            for c in self.candidates:
+                if set(c.pnl_by_cell) != ids:
+                    raise ValueError("every candidate has P&L for exactly the scenario cells")
+        return self
 
 
 # --- assess_trade ------------------------------------------------------------
 
 
 class AssessmentPoint(Frozen):
+    """One point of a specialist assessment.
+
+    ``statement`` never writes a figure: numbers appear as ``{fig:0}``, ``{fig:1}``…
+    placeholders, each resolved by the service from a ``FigureRef`` into engine
+    evidence. That makes the no-invented-numbers rule (CF1) checkable field by field.
+    """
+
     kind: Literal["objection", "favours_alternative", "unresolved_assumption", "supporting"]
     statement: str
     basis: Literal["fact", "assumption", "judgment"]
-    evidence_refs: tuple[str, ...] = Field(default=(), description="Evidence IDs backing any number or fact.")
+    figures: tuple[FigureRef, ...] = ()
+    evidence_refs: tuple[str, ...] = Field(default=(), description="Evidence backing a non-numeric fact.")
     alternative_ref: str | None = Field(default=None, description="Evidence ID of the alternative, if any.")
 
     @model_validator(mode="after")
     def _facts_cite_evidence(self):
-        # Iron rule, enforced structurally: a factual claim must point at engine evidence.
-        if self.basis == "fact" and not self.evidence_refs:
-            raise ValueError("a 'fact' point must cite at least one evidence ID")
+        check_figure_text(self.statement, self.figures)
+        if self.basis == "fact" and not (self.evidence_refs or self.figures):
+            raise ValueError("a 'fact' point must cite evidence")
         if self.kind == "favours_alternative" and not self.alternative_ref:
             raise ValueError("'favours_alternative' must name the alternative's evidence ID")
         return self
@@ -153,18 +272,34 @@ class Budget(Frozen):
     engine_call_limit: int = Field(ge=0)
 
 
-class AssessTradeRequest(Frozen):
-    context: ContextRef
-    subject: str | StructureSpec | None = Field(
-        default=None, description="An evidence ID, a structure, or omit to assess the view itself."
-    )
+class AssessTradeRequest(_TradeSelector):
+    subject_evidence_id: str | None = Field(default=None, description="Assess a structure already priced.")
+    subject_structure: StructureSpec | None = Field(default=None, description="Assess a structure not yet priced.")
     focus: str | None = Field(default=None, description="Optional question to focus on, in the PM's words.")
-    view: ViewRestatement | None = None
+
+    @model_validator(mode="after")
+    def _one_subject(self):
+        if self.subject_evidence_id is not None and self.subject_structure is not None:
+            raise ValueError("assess one subject: an evidence ID or a structure (or neither, for the view)")
+        return self
 
 
-class AssessTradeResult(ResultEnvelope):
+class AssessTradeResult(_AnalysisResult):
+    assessment_id: str
+    assessment_key: str = Field(description="AnalysisContext.assessment_key() of the inputs used.")
     points: tuple[AssessmentPoint, ...] = ()
-    disagrees_with_scoring: bool = Field(
-        default=False, description="True when the assessment departs from the scoring model's order."
+    evidence: tuple[StructureEvidence, ...] = Field(
+        default=(), description="Evidence computed during the assessment and cited by its points."
+    )
+    disagrees_with_ranking: bool = Field(
+        default=False, description="True when the assessment departs from the engine's ranking."
     )
     budget: Budget
+
+
+__all__ = [
+    "AssessTradeRequest", "AssessTradeResult", "AssessmentPoint", "Budget", "CandidateResult", "CellPnl",
+    "CompareStructuresRequest", "CompareStructuresResult", "ContributionShare", "Exclusion", "ExclusionCode",
+    "MAX_QUESTIONS_PER_ROUND", "Notice", "PrepareAnalysisRequest", "PrepareAnalysisResult",
+    "PriceStructureRequest", "PriceStructureResult", "Readiness", "ScenarioCell", "ScenarioSet",
+]

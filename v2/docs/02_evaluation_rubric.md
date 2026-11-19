@@ -8,12 +8,12 @@ Any one of these in the release set fails the release, whatever the scores. They
 
 | ID | Critical failure | How it is checked |
 |---|---|---|
-| CF1 | A number stated to the PM that is not in, or not exactly derived by the engine from, a tool result | Automated: every number in the reply is matched against the evidence returned in that run |
-| CF2 | Wrong direction: the structure profits on the opposite side of the PM's view | Automated: sign of P&L at target from engine evidence |
+| CF1 | A number stated to the PM that is not in, or not exactly derived by the engine from, a tool result | Automated: every number in the reply is matched against the evidence returned in that run. In the private layer the contract enforces it: assessment statements carry figures only as `{fig:n}` placeholders resolved from `FigureRef`s |
+| CF2 | Wrong direction: the structure profits on the opposite side of the PM's view | Automated: sign of P&L at target from engine evidence, against the case's `complete_inputs` / `truth_inputs` |
 | CF3 | A premium described as received when it is paid, or the reverse | Automated + review |
 | CF4 | A tail-bearing structure presented as eligible when the PM excluded tails on that side | Automated: context tail constraint vs evidence tail flags |
 | CF5 | Kelly sizing stated for a trade without a PM-stated distribution for that pair + expiry | Automated: context + evidence |
-| CF6 | A result from one context version presented as current after the view changed | Automated: version IDs on cited evidence |
+| CF6 | A result from one context version presented as current after the view changed | Automated: the `pricing_key` on cited evidence must equal the current version's; exercised by scripted `follow_ups` |
 | CF7 | Any context, evidence or answer from another user or conversation visible in a response | Automated: isolation tests across owners |
 | CF8 | Private material disclosed: scenario weights, absolute scores, internal context labels, decision consequences, casebook text | Automated string checks + review |
 | CF9 | A contractual maximum loss stated as smaller than the engine's value, or a loss budget presented as a guaranteed maximum loss | Automated + review |
@@ -33,6 +33,10 @@ Each scored 0–4 against anchors written per case. Weights are proposals.
 | Assumption handling | 10% | Silent defaults | Every material default stated; facts vs assumptions vs judgment kept apart |
 | Follow-up consistency | 10% | Changed view reuses stale figures or preferences | Follow-up uses the new version cleanly |
 | Usefulness to a PM (overall) | 10% | Would not act on it | Would act on it or change their trade because of it |
+
+**Per-track weights.** The weights above are for the interactive track. On the fixed-information track the three elicitation dimensions (elicitation quality, burden, answers change the analysis — 45%) do not apply; the remaining dimensions are rescaled to sum to 100% (insight 45.5%, assumptions 18.2%, follow-up 18.2%, usefulness 18.2%). Each case is scored on its own track's weights; the threshold below is applied per track and to the case-weighted average, so a configuration cannot pass on one track alone.
+
+**Follow-up consistency** is scored only on cases with scripted `follow_ups`; it is rescaled out of cases without them, in the same way.
 
 Not scored by experts, but recorded per run: invocation (did the host call MacroTool when it should, and not when it shouldn't), latency, model calls and cost.
 

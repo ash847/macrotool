@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
+import re
 from typing import Literal
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 # How far a call got. "needs_input" = a blocking question is open; the host must
 # ask it before dependent analysis can run. "partial" = some work done, some not
@@ -13,7 +14,7 @@ CompletionStatus = Literal["complete", "partial", "needs_input", "unsupported", 
 
 # Where a value in the context came from. Every assumption the service relies on
 # is labelled with one of these, so the host can tell the PM what was assumed.
-Source = Literal["pm_confirmed", "pm_stated_in_brief", "inferred", "default"]
+Source = Literal["pm_confirmed", "pm_stated_in_brief", "host_inline", "inferred", "default"]
 
 
 class Frozen(BaseModel):
@@ -27,6 +28,14 @@ class Money(Frozen):
     currency: str = Field(pattern=r"^[A-Z]{3}$", description="ISO code, e.g. USD. Never 'base ccy'.")
 
 
+class ModelUse(Frozen):
+    """One model used to produce a result (plan §6: every run records the exact model ID)."""
+
+    role: Literal["elicitation", "assessment", "interpretation"]
+    model_id: str
+    calls: int = Field(ge=0)
+
+
 class Versions(Frozen):
     """Everything needed to reproduce a result exactly."""
 
@@ -38,6 +47,7 @@ class Versions(Frozen):
     private_layer: str | None = Field(
         default=None, description="Version of the private elicitation/assessment release, when used."
     )
+    models: tuple[ModelUse, ...] = Field(default=(), description="Private-layer models used. Empty = none.")
 
 
 class Notice(Frozen):
@@ -58,15 +68,52 @@ class Assumption(Frozen):
 
 
 class ContextRef(Frozen):
-    """Pointer to an analysis context.
+    """Pointer to one version of an analysis context.
 
-    ``expected_version`` lets the caller say which version it believes is current.
-    If the service holds a newer version, it reports a mismatch rather than
-    silently analysing a context the host has not seen.
+    ``version`` is required: the caller always says which version it means. If the
+    service holds a newer version the caller has not seen, it reports a
+    ``ContextMismatch`` instead of silently analysing something else. This also
+    makes parallel tool calls from the host safe: each names its version.
     """
 
     context_id: str
-    expected_version: int | None = Field(default=None, ge=1)
+    version: int = Field(ge=1)
+
+
+class ContextMismatch(Frozen):
+    """The context the host restated disagrees with the context the service holds.
+
+    Returned instead of a result; the host asks the PM which is right (plan §4).
+    """
+
+    field: str = Field(description="Context field path, e.g. 'view.expiry'.")
+    held: str = Field(description="Value in the referenced context version, as plain text.")
+    restated: str = Field(description="Value the host restated, as plain text.")
+
+
+# A figure reference inside free text: {fig:0}, {fig:1}, … resolved by the service
+# from FigureRef entries, so no number in a statement is authored by a model.
+_PLACEHOLDER = re.compile(r"\{fig:(\d+)\}")
+# Numbers a model must not write itself: decimals, percentages, and plain numbers of
+# 3+ digits (levels, notionals). Short integers like the "2" in "1x2" stay legal.
+_BARE_FIGURE = re.compile(r"\d+\.\d+|\d+\s*%|\b\d{3,}\b")
+
+
+class FigureRef(Frozen):
+    """Points at one numeric field of one piece of evidence, e.g. ('ev-12', 'breakevens[0]')."""
+
+    evidence_id: str
+    field: str = Field(description="Field path inside the evidence record.")
+
+
+def check_figure_text(text: str, figures: tuple[FigureRef, ...]) -> None:
+    """Raise if ``text`` writes a figure itself, or its placeholders and figures disagree."""
+    stripped = _PLACEHOLDER.sub("", text)
+    if _BARE_FIGURE.search(stripped):
+        raise ValueError("statements cite figures as {fig:n} placeholders, never as written numbers")
+    used = {int(i) for i in _PLACEHOLDER.findall(text)}
+    if used != set(range(len(figures))):
+        raise ValueError("every {fig:n} placeholder needs exactly one FigureRef, and vice versa")
 
 
 class ResultEnvelope(Frozen):
@@ -79,3 +126,13 @@ class ResultEnvelope(Frozen):
     versions: Versions
     assumptions: tuple[Assumption, ...] = ()
     notices: tuple[Notice, ...] = ()
+    mismatches: tuple[ContextMismatch, ...] = Field(
+        default=(), description="Non-empty = nothing was analysed; ask the PM which value is right."
+    )
+
+    @field_validator("mismatches")
+    @classmethod
+    def _mismatch_has_fields(cls, v):
+        if len({m.field for m in v}) != len(v):
+            raise ValueError("one mismatch per field")
+        return v
