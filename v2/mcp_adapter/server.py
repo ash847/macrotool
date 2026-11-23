@@ -1,0 +1,187 @@
+"""MacroTool V2 as an MCP server.
+
+Two profiles, matching the evaluation configurations (plan §6):
+
+* ``full``   (config D): numerical tools + private question selection + ``assess_trade``.
+* ``public`` (config C): the same numerical tools and public guidance only. No
+  private question rules, no ``assess_trade``. This is the standing A/C track's C.
+
+Run (stdio, for Claude Desktop):
+    .venv/bin/python -m v2.mcp_adapter.server --profile full
+Print the Claude Desktop config block for this checkout:
+    .venv/bin/python -m v2.mcp_adapter.server --print-config
+"""
+
+from __future__ import annotations
+
+import argparse
+import asyncio
+import json
+import os
+import sys
+import tomllib
+from pathlib import Path
+
+REPO = Path(__file__).resolve().parents[2]
+if str(REPO) not in sys.path:
+    sys.path.insert(0, str(REPO))
+
+from mcp.server.mcpserver import Context, MCPServer  # noqa: E402
+
+from v2.contracts.context import Owner  # noqa: E402
+from v2.contracts.tools import (  # noqa: E402
+    AssessTradeRequest,
+    AssessTradeResult,
+    CompareStructuresRequest,
+    CompareStructuresResult,
+    PrepareAnalysisRequest,
+    PrepareAnalysisResult,
+    PriceStructureRequest,
+    PriceStructureResult,
+)
+
+GUIDANCE_PATH = Path(__file__).resolve().parents[1] / "public" / "guidance.md"
+PROFILES = ("full", "public")
+PROGRESS_EVERY_S = 5
+NO_PRIVATE_QUESTIONS = {"max_questions_per_round": 3, "rules": []}
+
+# Tool descriptions are public: assume anyone can read them.
+DESCRIPTIONS = {
+    "prepare_analysis": (
+        "Start or update an FX options analysis. Send the PM's brief in their words (and view fields you are "
+        "sure of) to start; send the context reference plus only what changed, or answers to MacroTool's "
+        "questions, to update. Returns readiness, the questions worth asking (in priority order, with "
+        "defaults), a one-paragraph summary for the PM to confirm, and the context reference to use next."
+    ),
+    "price_structure": (
+        "Price one named structure for the current trade: legs, premium, notional, payoff at target, "
+        "breakevens, maximum loss and scenario P&L. Give the structure as a family with typed slots, or as a "
+        "grammar string where deltas are marked (25d) and bare numbers are strikes."
+    ),
+    "compare_structures": (
+        "Compare structures for the current trade under shared scenario assumptions: the PM's candidates, a "
+        "plain vanilla, and optionally up to five engine-chosen alternatives. Every candidate is ranked, with "
+        "the scenarios that help and hurt it most."
+    ),
+    "assess_trade": (
+        "A specialist second opinion on a trade or structure: hidden costs, overshoot, path and mark-to-market, "
+        "excluded tails, assumptions that would change the answer, and whether a different ranked structure "
+        "fits better. Points come rendered with MacroTool's figures. Slower (up to ~40 s) and uses a model."
+    ),
+}
+
+
+def load_secrets(path: str | None) -> None:
+    """Copy keys from a TOML secrets file into the environment (never overwriting what's set)."""
+    if not path:
+        return
+    p = Path(path).expanduser()
+    if not p.is_file():
+        print(f"[macrotool-v2] secrets file not found: {p}", file=sys.stderr)
+        return
+    for k, v in tomllib.loads(p.read_text()).items():
+        if isinstance(v, str):
+            os.environ.setdefault(k, v)
+
+
+def default_owner() -> Owner:
+    """Local prototype: one tenant, one user (per-customer identity arrives with hosting, Stage 6)."""
+    return Owner(tenant_id=os.environ.get("MACROTOOL_V2_TENANT", "local"),
+                 user_id=os.environ.get("MACROTOOL_V2_USER", "local-pm"))
+
+
+def build_service(profile: str):
+    """The service a profile runs on. Config: Supabase when configured (D8), else local JSON."""
+    from v2.engine.config import LocalConfigProvider
+    from v2.engine.market import MarketData
+    from v2.service import MacroToolService
+
+    if profile not in PROFILES:
+        raise ValueError(f"profile must be one of {PROFILES}")
+    config = LocalConfigProvider()
+    if os.environ.get("SUPABASE_URL") and os.environ.get("SUPABASE_SERVICE_KEY"):
+        try:
+            from v2.engine.config import SupabaseConfigProvider
+            config = SupabaseConfigProvider.from_env()
+        except Exception as e:  # noqa: BLE001 — fall back, but say so
+            print(f"[macrotool-v2] Supabase config unavailable ({e}); using local config", file=sys.stderr)
+    model = None
+    if profile == "full" and os.environ.get("ANTHROPIC_API_KEY"):
+        from v2.private.assessment import AnthropicAssessmentModel
+        model = AnthropicAssessmentModel()
+    return MacroToolService(
+        MarketData.load(), config,
+        elicitation_rules=None if profile == "full" else NO_PRIVATE_QUESTIONS,
+        assessment_model=model,
+    )
+
+
+def build_server(service, *, profile: str = "full", owner: Owner | None = None) -> MCPServer:
+    """An MCP server over ``service``. All calls run as ``owner``."""
+    if profile not in PROFILES:
+        raise ValueError(f"profile must be one of {PROFILES}")
+    caller = owner or default_owner()
+    server = MCPServer("macrotool-v2", instructions=GUIDANCE_PATH.read_text())
+    lock = asyncio.Lock()  # one engine call at a time (the engine's config pinning is process-wide)
+
+    async def run(method, request, ctx: Context | None):
+        async with lock:
+            task = asyncio.create_task(asyncio.to_thread(method, request, caller))
+            waited = 0
+            while True:
+                done, _ = await asyncio.wait({task}, timeout=PROGRESS_EVERY_S)
+                if done:
+                    return task.result()
+                waited += PROGRESS_EVERY_S
+                if ctx is not None:
+                    await ctx.report_progress(waited, None, f"MacroTool is working ({waited}s)…")
+
+    @server.tool(name="prepare_analysis", description=DESCRIPTIONS["prepare_analysis"])
+    async def prepare_analysis(request: PrepareAnalysisRequest, ctx: Context | None = None) -> PrepareAnalysisResult:
+        return await run(service.prepare_analysis, request, ctx)
+
+    @server.tool(name="price_structure", description=DESCRIPTIONS["price_structure"])
+    async def price_structure(request: PriceStructureRequest, ctx: Context | None = None) -> PriceStructureResult:
+        return await run(service.price_structure, request, ctx)
+
+    @server.tool(name="compare_structures", description=DESCRIPTIONS["compare_structures"])
+    async def compare_structures(request: CompareStructuresRequest,
+                                 ctx: Context | None = None) -> CompareStructuresResult:
+        return await run(service.compare_structures, request, ctx)
+
+    if profile == "full":
+        @server.tool(name="assess_trade", description=DESCRIPTIONS["assess_trade"])
+        async def assess_trade(request: AssessTradeRequest, ctx: Context | None = None) -> AssessTradeResult:
+            return await run(service.assess_trade, request, ctx)
+
+    return server
+
+
+def print_config(profile: str) -> None:
+    python = REPO / ".venv" / "bin" / "python"
+    entry = {
+        "command": str(python),
+        "args": ["-m", "v2.mcp_adapter.server", "--profile", profile],
+        "cwd": str(REPO),
+        "env": {"MACROTOOL_V2_SECRETS": "/ABSOLUTE/PATH/TO/secrets.toml (ANTHROPIC_API_KEY; optional SUPABASE_URL, SUPABASE_SERVICE_KEY)"},
+    }
+    print(json.dumps({"mcpServers": {f"macrotool-v2-{profile}": entry}}, indent=2))
+
+
+def main(argv=None) -> None:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--profile", choices=PROFILES, default="full")
+    ap.add_argument("--print-config", action="store_true")
+    args = ap.parse_args(argv)
+    if args.print_config:
+        print_config(args.profile)
+        return
+    load_secrets(os.environ.get("MACROTOOL_V2_SECRETS"))
+    service = build_service(args.profile)
+    print(f"[macrotool-v2] profile={args.profile} assessment="
+          f"{'on' if service.assessment_model else 'off'}", file=sys.stderr)
+    build_server(service, profile=args.profile).run("stdio")
+
+
+if __name__ == "__main__":
+    main()

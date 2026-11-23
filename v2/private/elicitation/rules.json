@@ -1,4 +1,5 @@
 {
+  "_placeholder": "Rules drafted by engineering from the agent prompt; awaiting the founder's review of wording, options and priority (required_inputs.md item 5). Delete this key to sign off.",
   "_about": "PRIVATE. Which specialist questions MacroTool may ask before analysing. Never sent to the host. Edit wording, priority, options and on/off here; Python only detects when a rule applies and checks whether the answer could change the top structure. Placeholders: {pair}, {base}, {quote}, {up_down_against} ('falls' for a USD-up view, etc.), {expiry}.",
   "max_questions_per_round": 3,
   "rules": [

@@ -1,5 +1,7 @@
 # Assessment principles (PRIVATE)
 
+<!-- MACROTOOL-PLACEHOLDER: seed list built from the existing agent prompt; replace with the founder's principles (required_inputs.md item 2), then delete this line -->
+
 **SEED VERSION — to be replaced by the founder's list (`v2/docs/required_inputs.md`, item 2).** Everything below comes from guidance already in the current agent prompt or from the engine's documented behaviour, not from new judgment. It gives `assess_trade` something to reason from until the casebook arrives.
 
 1. **Where does the cheapness come from?** A low or negative premium usually means options were sold. Name which, and on which side, and what happens beyond them.

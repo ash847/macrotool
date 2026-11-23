@@ -300,7 +300,7 @@ The first complete workflow: a PM submits a supported FX options view or specifi
 |---|---|---|
 | 1 | Public/private inventory, service contracts, context schema, rubric + critical-failure list, baseline harness | Reviewable boundaries and acceptance criteria |
 | 2 | Independent pricing and scenario comparison through an engine facade | Numerical parity and reproducibility |
-| 3 | Private elicitation, initial casebook and bounded assessment | Consequential questions and evidence-backed judgment |
+| 3 | Private elicitation, initial casebook and bounded assessment | Consequential questions and evidence-backed judgment *(updated 2026-11-23: rules-based question selection only for the MVP; the selector experiment is post-MVP)* |
 | 4 | MCP adapter connected to Claude; standing A/C track starts | Complete workflow and reliable follow-ups |
 | 5 | Four-configuration evaluation | Demonstrated value with understood failures, cost and latency |
 | 6 | Hosted, isolated and entitled service for a controlled pilot | Operational and commercial pilot readiness |
@@ -322,7 +322,7 @@ The implementer raises each item with the founder **at the stage listed**, prese
 | 1 | Rubric, improvement threshold and critical-failure list | Must be fixed before cases are written |
 | 1 | Cost and latency bounds per tool call | Commercial viability |
 | 2 | Any engine dependency on UI or remote config found while building the facade, and how to cut it | Changes to shared code — *(resolved 2026-11-19: no shared-code changes; handled inside V2)* |
-| 3 | Expert rules vs model judgment vs hybrid for question selection — first results | Core of the private IP |
+| 3 | Expert rules vs model judgment vs hybrid for question selection — first results | Core of the private IP — *(updated 2026-11-23: postponed past the MVP. The MVP ships the rules selector behind the existing `Selector` seam. Run the experiment once the casebook exists and either the rules pass ~8 questions or the evaluation shows MacroTool asking the wrong things. The casebook loader waits for real cases for the same reason.)* |
 | 3 | Seed casebook (20–30 cases) and provenance | Only the founder has the material |
 | 4 | How Claude should behave when `context_id` and the restated context disagree | PM-facing behaviour |
 | 5 | Outside PM reviewer(s) for the holdout set | Reviewer independence |

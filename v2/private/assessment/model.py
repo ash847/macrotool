@@ -36,6 +36,8 @@ class AnthropicAssessmentModel:
     """Claude via the Anthropic SDK, JSON constrained by ``output_config.format``.
 
     * The system prompt is static per release, so it is marked for prompt caching.
+    * Adaptive thinking: the model decides how much to reason before answering. The
+      JSON answer is the text block; thinking blocks are not used or returned.
     * Effort ``high``: assessment is the judgment-heavy step (Opus 5.5 defaults to medium).
     * ``fallbacks="default"`` (server-side refusal fallback, beta) is on by default so a
       safety-classifier decline is retried on a fallback model inside the same call;
@@ -60,12 +62,14 @@ class AnthropicAssessmentModel:
             max_tokens=self._max_tokens,
             system=[{"type": "text", "text": system, "cache_control": {"type": "ephemeral"}}],
             messages=messages,
+            thinking={"type": "adaptive"},
             output_config={"effort": self._effort, "format": {"type": "json_schema", "schema": schema}},
             **extra,
         )
         if response.stop_reason == "refusal":
             raise ModelRefused(getattr(getattr(response, "stop_details", None), "category", None) or "refusal")
         text = next((b.text for b in response.content if b.type == "text"), "")
+        self.last_usage = getattr(response, "usage", None)
         return ModelReply(text=text, model_id=response.model, stop_reason=response.stop_reason)
 
 

@@ -12,6 +12,7 @@ The founder's worked examples of how to think through a trade. They are the sour
 2. **Never sent to a host.** Case text reaches a PM only as MacroTool's own questions and assessment points, never quoted wholesale. Mark anything that must not appear even paraphrased.
 3. **Provenance is required.** A case without a source and a usage permission is not loaded.
 4. **Feedback becomes a case only after review** (plan §2). A PM correction is a proposed case, not a case.
+5. **Dummy cases are marked.** A case written by engineering to test the plumbing starts with the line `<!-- MACROTOOL-PLACEHOLDER: dummy case for testing -->`. While any such case exists, evaluations are refused (`v2/eval/guard.py`). The founder's real cases carry no marker.
 
 ## Format
 

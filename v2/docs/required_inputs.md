@@ -1,6 +1,8 @@
 # Required inputs: what the build needs from the founder
 
-Things only you can supply, all doable offline. They are listed in the order they unblock work. Tick them off here, or tell the next session which are done. **Last updated: 2026-11-19.**
+Things only you can supply, all doable offline. They are listed in the order they unblock work. Tick them off here, or tell the next session which are done. **Last updated: 2026-11-23.**
+
+**Building continues on placeholders through Stage 4; evaluation (Stage 5) cannot start until items 1, 2, 5, 8 and 9 are done.** Placeholder files carry a marker line; deleting it is your sign-off, and the evaluation runner refuses to start while any marker remains. Today's marked files: `v2/private/assessment/principles.md` (item 2) and `v2/private/elicitation/rules.json` (item 5).
 
 ## Now: unblocks Stage 3
 
@@ -22,6 +24,7 @@ Things only you can supply, all doable offline. They are listed in the order the
 ### 2. Assessment principles (a short list; half a page is enough)
 - **What:** the standing objections and checks you'd run on any structure before recommending it. For example: "where does the cheapness come from?", "what happens on overshoot?", "how does it mark if the move comes early?", "is the target before or after the forward?". One line each, in your words.
 - **Why:** the first version of `assess_trade` needs a checklist to reason from until the casebook grows.
+- **Where:** replace the seed list in `v2/private/assessment/principles.md` and delete its `MACROTOOL-PLACEHOLDER` line (or send the list and engineering will do it).
 
 ### 3. D5: may MacroTool ask for a risk budget?
 - **Today:** the agent is told never to ask. The proposal is to ask, as a non-blocking question with a stated default.
@@ -33,7 +36,7 @@ Things only you can supply, all doable offline. They are listed in the order the
 - **Why:** the path question is written but off, because today nothing in the engine reacts to a path answer. Your words become scenario weighting that V2 applies, without touching the app's weights.
 
 ### 5. Review the two live questions
-- Wording, answer options and priority of `tail_side` and `kelly_distribution` in `v2/private/elicitation/rules.json`. Edit the file directly or send changes.
+- Wording, answer options and priority of `tail_side` and `kelly_distribution` in `v2/private/elicitation/rules.json`. Edit the file directly or send changes. When you're happy, delete the `"_placeholder"` line at the top of the file.
 
 ## Before Stage 4 (connecting to Claude)
 
@@ -43,6 +46,14 @@ Things only you can supply, all doable offline. They are listed in the order the
 - **D4:** cost and latency bounds per call. Today's numbers: `prepare_analysis` takes about 3–6 s with the questions check.
 - **D7:** target ranges stay "unsupported, give a point target" until there's demand.
 - **D9:** the one-paragraph trade summary Claude shows the PM to confirm. Look at an example in `04_stage2.md` and say if the tone is right.
+
+### 6a. Context mismatches (plan decision point, Stage 4)
+- **What:** when the trade MacroTool holds and what Claude restates differ (e.g. MacroTool has target 5.60, Claude sends 5.50), what should Claude do?
+- **Proposed** (already in `v2/public/guidance.md`): show the PM each difference in one line, held value vs new value, and ask which is right. Never pick silently.
+- **Answer:** agree / change.
+
+### 6b. Try V2 in Claude Desktop
+- Steps in `v2/docs/05_stage4.md`. You edit the desktop config yourself, or tell engineering to.
 
 ### 7. Housekeeping from the plan
 - `streamlistsecrets.txt` is still untracked in the main checkout's root. Move it out of the repo folder.
