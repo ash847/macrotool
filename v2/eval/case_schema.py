@@ -66,6 +66,10 @@ class Case(Frozen):
     case_id: str
     use: CaseUse
     provenance: str = Field(description="Who wrote it, from what material, and permitted usage.")
+    dummy: bool = Field(
+        default=False,
+        description="Engineering-written stand-in for testing the harness. Runs only as a labelled dry run.",
+    )
     tags: tuple[str, ...] = ()
     track: Literal["fixed_information", "interactive"]
     should_invoke_macrotool: bool = Field(

@@ -37,7 +37,7 @@ Each `assess_trade` call spends API money (a few cents).
 
 ## Still to do in Stage 4
 
-1. Host harness and a live dry run through the API (STATUS next step 1).
+1. A live dry run of the host harness (`v2/eval/host_harness.py`, built 2026-11-26) through the API (STATUS next step 1).
 2. Founder's hands-on check in Claude Desktop.
 3. Founder decision on context mismatches (proposal in the guidance).
 4. Standing A/C track: harness ready after (1); runs need a fixed holdout subset.
