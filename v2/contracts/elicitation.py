@@ -41,6 +41,12 @@ class HostQuestion(Frozen):
     priority: int = Field(ge=1, description="1 = ask first.")
     reason: str = Field(description="Short reason the PM can be told: why answering helps.")
     blocking: bool = Field(description="True = dependent analysis cannot run until this is answered.")
+    ask_before_results: bool = Field(
+        default=False,
+        description="Non-blocking, but ask the PM before running compare_structures or price_structure, "
+                    "unless the PM has already answered it in the conversation. Results would otherwise "
+                    "rest on the default.",
+    )
     default_if_unanswered: str | None = Field(
         default=None, description="What will be assumed if the PM skips it. None for blocking questions."
     )
@@ -68,6 +74,7 @@ class Question(Frozen):
     priority: int = Field(ge=1)
     reason: str
     blocking: bool
+    ask_before_results: bool = False
     default_if_unanswered: str | None = None
     answer_kind: AnswerKind = "free_text"
     options: tuple[AnswerOption, ...] = ()
@@ -91,6 +98,7 @@ class Question(Frozen):
             priority=self.priority,
             reason=self.reason,
             blocking=self.blocking,
+            ask_before_results=self.ask_before_results,
             default_if_unanswered=self.default_if_unanswered,
             answer_kind=self.answer_kind,
             options=self.options,

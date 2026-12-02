@@ -278,7 +278,7 @@ class MacroToolService:
         try:
             if req.context is not None:
                 prev = self._get(req.context, caller)
-            inputs, sources, notices, issue = self._apply_updates(prev, req, caller)
+            inputs, sources, notices, issue, remember = self._apply_updates(prev, req, caller)
         except _Refused as r:
             return PrepareAnalysisResult(status=r.status, readiness="unsupported", notices=r.notices,
                                          context_id=req.context.context_id if req.context else None,
@@ -313,6 +313,9 @@ class MacroToolService:
             if prev.snapshot.snapshot_id != self.market.ref.snapshot_id:
                 notices.append(Notice(code="SNAPSHOT_UPDATED", severity="info",
                                       message="Re-based on the latest market data."))
+
+        for issue_id, option_id in remember:   # only once the answer is part of a stored context
+            self.store.put_client_answer(caller, issue_id, option_id, self._clock())
 
         common = dict(context_id=ctx.context_id, context_version=ctx.version, new_context=new_context,
                       derived_from=derived, **envelope)
@@ -363,11 +366,15 @@ class MacroToolService:
     def _apply_updates(self, prev, req: PrepareAnalysisRequest, caller):
         """Merge partial updates and answers into the previous inputs.
 
-        → (inputs, field_sources, notices, open_issue | None)."""
+        → (inputs, field_sources, notices, open_issue | None, answers_to_remember).
+
+        A brand-new analysis (no previous context) starts from the client's remembered
+        answers for rules marked ``remember_answer``; anything the host sends overrides them."""
         base = prev.inputs if prev is not None else AnalysisInputs()
         sources = dict(prev.field_sources) if prev is not None else {}
         notices: list[Notice] = []
         issue = None
+        remember: list[tuple[str, str]] = []
 
         view = base.view.model_dump() if base.view is not None else {}
         vc = req.view_change.model_dump(exclude_none=True) if req.view_change else {}
@@ -405,6 +412,11 @@ class MacroToolService:
                 for section, fields in option["update"].items():
                     sections[section].update(fields)
                     sources.update({f"{section}.{k}": "pm_confirmed" for k in fields})
+                if rule.get("remember_answer"):
+                    remember.append((q.issue, answer.option_id))
+
+        if prev is None:
+            notices += self._apply_remembered(caller, req, sections, sources)
 
         new_view = None
         if view:
@@ -445,7 +457,37 @@ class MacroToolService:
                                                     "objectives": objectives, "risk": risk})
         except ValueError as e:
             raise _Refused("unsupported", [Notice(code="INVALID_INPUTS", severity="error", message=str(e))])
-        return inputs, sources, notices, issue
+        return inputs, sources, notices, issue, remember
+
+    def _apply_remembered(self, caller: Owner, req: PrepareAnalysisRequest, sections: dict, sources: dict) -> list:
+        """Fill fields from the client's earlier answers (rules with remember_answer). Skips a rule
+        when the request itself sets any of its fields: what the host sends now wins."""
+        from v2.private.elicitation.elicitor import _fill_plain
+        sent = {f"view.{k}" for k in (req.view_change.model_dump(exclude_none=True) if req.view_change else {})} \
+            | {f"objectives.{k}" for k in (req.objectives.model_dump(exclude_none=True) if req.objectives else {})} \
+            | {f"risk.{k}" for k in (req.risk.model_dump(exclude_none=True) if req.risk else {})}
+        saved = self.store.get_client_answers(caller)
+        notices = []
+        for rule in self.elicitor_rules()["rules"]:
+            if not (rule.get("enabled") and rule.get("remember_answer")) or rule["issue"] not in saved:
+                continue
+            option = next((o for o in rule.get("options", ()) if o["option_id"] == saved[rule["issue"]]["option_id"]),
+                          None)
+            if option is None:     # the rule's options changed since: ask again
+                continue
+            paths = {f"{sec}.{k}" for sec, fields in option["update"].items() for k in fields}
+            if paths & sent:
+                continue
+            for section, fields in option["update"].items():
+                sections[section].update(fields)
+            sources.update({p: "client_profile" for p in paths})
+            notices.append(Notice(
+                code="CLIENT_PREFERENCE_APPLIED", severity="warning",
+                message=f"Using the PM's earlier answer to \"{_fill_plain(rule['wording'])}\": "
+                        f"\"{_fill_plain(option['label'])}\". Tell the PM; if it has changed, send the new "
+                        f"preference in objectives.",
+                refers_to=(f"q-{rule['issue'].replace('_', '-')}",)))
+        return notices
 
 
 # --- deterministic questions the service itself asks -----------------------------
@@ -510,7 +552,8 @@ def _summary(trade: ResolvedTrade) -> str:
     return (f"{rv.pair} {move} {target} by {rv.expiry:%d %b %Y}, priced with "
             f"{rv.option_side}s against the forward. Objective: {obj.primary_objective.lower()}; "
             f"structures: {obj.structure_constraint.lower()}; {tails[obj.tail_constraint]}; "
-            f"management: {obj.trade_management.lower()}. Sized to {sizing}.")
+            + ("must keep paying if spot runs past the target; " if obj.participate_beyond_target else "")
+            + f"management: {obj.trade_management.lower()}. Sized to {sizing}.")
 
 
 # --- mismatch helpers ---------------------------------------------------------------

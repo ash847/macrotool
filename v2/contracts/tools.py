@@ -188,6 +188,7 @@ class CandidateResult(Frozen):
 # Public exclusion vocabulary. Engine-internal gate names never reach the host.
 ExclusionCode = Literal[
     "pm_tail_constraint",
+    "pm_overshoot_participation",
     "pm_structure_constraint",
     "target_required",
     "target_too_close",

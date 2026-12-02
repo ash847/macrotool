@@ -130,6 +130,11 @@ class Objectives(Frozen):
     structure_constraint: StructureConstraint = "No restriction"
     trade_management: TradeManagement = "Standard hold"
     tail_constraint: TailConstraint = "none"
+    participate_beyond_target: bool = Field(
+        default=False,
+        description="True = the PM expects spot may run well past the target and wants to participate: "
+                    "only structures whose expiry payoff keeps rising past the target are recommended.",
+    )
 
 
 class StatedDistribution(Frozen):
@@ -216,6 +221,7 @@ class ObjectivesUpdate(Frozen):
     structure_constraint: StructureConstraint | None = None
     trade_management: TradeManagement | None = None
     tail_constraint: TailConstraint | None = None
+    participate_beyond_target: bool | None = None
 
 
 class RiskUpdate(Frozen):

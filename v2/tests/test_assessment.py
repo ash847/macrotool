@@ -143,6 +143,25 @@ def test_a_refusal_is_reported_not_hidden(market):
     assert r.status == "partial" and "ASSESSMENT_DECLINED" in {n.code for n in r.notices}
 
 
+def test_a_model_error_is_reported_not_raised(market):
+    """Live dry run 2026-12-01: model-call errors surfaced as a bare MCP tool error with no reason."""
+    svc, _ = _svc(market, [RuntimeError("API said no")])
+    r = svc.assess_trade(AssessTradeRequest(context=_ctx(svc)), ME)
+    err = next(n for n in r.notices if n.code == "ASSESSMENT_MODEL_ERROR")
+    assert r.status == "partial" and "RuntimeError: API said no" in err.message
+
+
+def test_a_failed_repair_keeps_the_valid_first_pass(market):
+    bad_then_error = [lambda s, m: json.dumps({"disagrees_with_ranking": False, "points": [
+        {"kind": "objection", "basis": "fact", "statement": "Bad {fig:0}.",
+         "figures": [{"evidence_id": "ev-nope", "field": "x"}], "evidence_refs": [], "alternative_ref": None}]}),
+        RuntimeError("timeout")]
+    svc, _ = _svc(market, bad_then_error)
+    r = svc.assess_trade(AssessTradeRequest(context=_ctx(svc)), ME)
+    assert r.status == "partial" and "correction step failed" not in r.notices[-1].message  # first pass had no valid point
+    assert "ASSESSMENT_MODEL_ERROR" in {n.code for n in r.notices}
+
+
 def test_not_configured_means_no_model_call(market):
     svc = MacroToolService(market, LocalConfigProvider(), elicitation_rules=NO_QUESTIONS)
     r = svc.assess_trade(AssessTradeRequest(context=_ctx(svc)), ME)

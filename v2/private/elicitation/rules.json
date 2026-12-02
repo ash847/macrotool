@@ -6,21 +6,63 @@
     {
       "issue": "tail_side",
       "enabled": true,
-      "source": "Agent prompt inventory #17 (directional tails: ask which side).",
-      "applies_when": "No tail preference has been set or confirmed for this context.",
+      "source": "Founder, 2026-12-01. 'Short options' means uncovered short options only (structures that can lose more than their premium); covered shorts such as a 1x1 spread or the 1x2x1 are not affected.",
+      "_open": "Founder to decide: whether option labels should name the pair (e.g. 'if USDBRL rises') instead of upside/downside. 'reason' and 'default_if_unanswered' are engineering placeholders for the founder to replace.",
+      "applies_when": "No tail preference has been set or confirmed for this context, and the client has not answered it in an earlier analysis (remember_answer).",
       "priority": 10,
       "blocking": false,
-      "wording": "Are you willing to hold a structure that can lose more than its premium if {pair} moves sharply — and if not, on which side?",
-      "reason": "Some of the cheapest structures sell extra options; whether that open-ended risk is acceptable decides whether they are allowed.",
-      "default_if_unanswered": "Open-ended risk is allowed on either side; structures that carry it are flagged.",
+      "ask_before_results": true,
+      "remember_answer": true,
+      "wording": "What is your appetite to be short options?",
+      "reason": "Some cheaper structures sell options that can lose more than the premium; your answer tells MacroTool which to leave out.",
+      "default_if_unanswered": "All structures are considered; any that can lose more than their premium are flagged.",
       "answer_kind": "choice",
       "options": [
-        {"option_id": "against_view", "label": "Not if {pair} {up_down_against}", "update": {"objectives": {"tail_constraint": "against_view"}}},
-        {"option_id": "both", "label": "Not on either side", "update": {"objectives": {"tail_constraint": "both"}}},
-        {"option_id": "none", "label": "Fine either way, if it pays", "update": {"objectives": {"tail_constraint": "none"}}}
+        {"option_id": "no_short_options", "label": "I do not want to be short any optionality", "update": {"objectives": {"tail_constraint": "both"}}},
+        {"option_id": "short_downside_only", "label": "I don't mind being short to downside but never to upside", "update": {"objectives": {"tail_constraint": "higher_spot"}}},
+        {"option_id": "short_upside_only", "label": "I don't mind being short to upside, but never to downside", "update": {"objectives": {"tail_constraint": "lower_spot"}}},
+        {"option_id": "explore_all", "label": "I am happy to explore all structures", "update": {"objectives": {"tail_constraint": "none"}}}
       ],
-      "materiality": "top_pick_changes",
-      "decision_consequence": "against_view/both remove 1x2 and seagull (and other short-wing constructions on that side); the cheap candidate becomes the 1x2x1 or a 1x1 spread."
+      "materiality": "top_3_changes",
+      "decision_consequence": "This answer will change the structures that are recommended. no_short_options removes every structure with an open tail (1x2, 1x1.5, seagull, risk reversal); short_downside_only / short_upside_only remove those with an open tail on the excluded side only."
+    },
+    {
+      "issue": "target_precision",
+      "enabled": false,
+      "source": "Founder, 2026-12-01. Why: the engine optimises over a distribution, not the exact target, so top picks sometimes pay nothing at the PM's level (seen in the 2026-12-01 dry run: every USDBRL engine pick bought a strike above the 5.60 target). Clients who expect a payout at their level can be disappointed; asking gives a better first experience.",
+      "_open": "OFF until engineering adds what 'yes' does (proposal: drop any structure whose expiry P&L at the target is not positive) and a trigger. Founder to decide: ask_before_results? 'reason' and 'default_if_unanswered' are engineering placeholders for the founder to replace. 'Med priority' mapped to 15.",
+      "applies_when": "No target-precision preference has been set for this context, and the view has a target level.",
+      "priority": 15,
+      "blocking": false,
+      "wording": "Do you want to necessarily make money at your precise target?",
+      "reason": "MacroTool looks for the best structure across a range of outcomes around your target, so its top picks don't always pay at your exact level.",
+      "default_if_unanswered": "Structures are chosen to make money near the target and across the range of outcomes; some may not pay at the exact level.",
+      "answer_kind": "choice",
+      "options": [
+        {"option_id": "pay_at_target", "label": "Yes, need to make money at the target", "update": {"objectives": {"pay_at_target": true}}},
+        {"option_id": "near_target", "label": "No, need to make money near the target, and want to maximise distributional outcomes", "update": {"objectives": {"pay_at_target": false}}}
+      ],
+      "materiality": "top_3_changes",
+      "decision_consequence": "This answer will change the structures that are recommended, but is stylistic as the structures will be directionally correct."
+    },
+    {
+      "issue": "overshoot",
+      "enabled": true,
+      "source": "Founder, 2026-12-01. Why: a PM may hold a conservative view where spot can easily carry on past the target; then we need to structure accordingly.",
+      "_open": "Founder decided 2026-12-02: 'participate' = drop structures whose expiry payoff stops rising, or falls, past the target (checked out to 3σ√T beyond it). Still to decide: ask_before_results? 'reason' and 'default_if_unanswered' are engineering placeholders. 'Med priority' mapped to 15.",
+      "applies_when": "No overshoot view has been set for this context, and the view has a target level.",
+      "priority": 15,
+      "blocking": false,
+      "wording": "If spot gets to the target, do you think it can easily go well past?",
+      "reason": "Some structures stop paying, or lose, if spot runs well past your target; your answer tells MacroTool whether that matters.",
+      "default_if_unanswered": "The target is treated as roughly where the move ends; structures that stop paying beyond it are allowed.",
+      "answer_kind": "choice",
+      "options": [
+        {"option_id": "target_aggressive", "label": "I think the target is sufficiently aggressive", "update": {"objectives": {"participate_beyond_target": false}}},
+        {"option_id": "participate_beyond", "label": "Spot can easily carry on and I want to participate", "update": {"objectives": {"participate_beyond_target": true}}}
+      ],
+      "materiality": "top_3_changes",
+      "decision_consequence": "This answer will change the structures that will pay out if spot overshoots, so it depends on the size of the move and the rec list."
     },
     {
       "issue": "kelly_distribution",

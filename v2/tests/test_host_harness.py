@@ -106,7 +106,7 @@ def _brl_script():
         lambda m: _tool("prepare_analysis", {"brief": "USDBRL to 5.60", "view_change": BRL}),
         lambda m: (remember(m), _text("Would you accept open-ended risk if USDBRL falls?"))[1],
         lambda m: _tool("prepare_analysis", {"context": state["ref"],
-                                             "answers": [{"question_id": "q-tail-side", "option_id": "against_view"}]}),
+                                             "answers": [{"question_id": "q-tail-side", "option_id": "short_downside_only"}]}),
         lambda m: _tool("compare_structures", {"context": remember(m), "engine_alternatives": 3}),
         lambda m: _text("Here is the comparison."),
         lambda m: _tool("prepare_analysis", {"context": state["ref"], "view_change": {"expiry": "2027-05-21"}}),

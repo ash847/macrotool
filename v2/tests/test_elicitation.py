@@ -42,16 +42,44 @@ def _ref(r):
 
 def test_asks_about_tails_when_the_answer_changes_the_top_pick(svc):
     r = _prepare(svc)
-    assert [q.question_id for q in r.questions] == ["q-tail-side"]
+    assert [q.question_id for q in r.questions][0] == "q-tail-side"   # first: highest priority
     q = r.questions[0]
     assert not q.blocking and q.default_if_unanswered and q.answer_kind == "choice"
-    assert [o.label for o in q.options][0] == "Not if USDBRL falls"
+    assert [o.option_id for o in q.options] == ["no_short_options", "short_downside_only",
+                                                 "short_upside_only", "explore_all"]
+    assert q.ask_before_results     # founder 2026-12-01: ask before results unless already answered
     assert r.readiness == "ready_with_defaults" and r.status == "complete"
+
+
+def test_ask_before_results_is_off_unless_the_rule_says_so_and_never_on_blocking(market):
+    rules = copy.deepcopy(load_rules())
+    tail = next(r for r in rules["rules"] if r["issue"] == "tail_side")
+    tail["ask_before_results"] = True
+    tail["blocking"] = True
+    tail["default_if_unanswered"] = None
+    svc = MacroToolService(market, LocalConfigProvider(), elicitation_rules=rules)
+    r = _prepare(svc)
+    q = next(q for q in r.questions if q.question_id == "q-tail-side")
+    assert q.blocking and not q.ask_before_results
+    kelly = next(r for r in load_rules()["rules"] if r["issue"] == "kelly_distribution")
+    assert "ask_before_results" not in kelly
+
+
+def test_top_3_asks_when_the_answer_changes_the_top_three_but_not_number_one(market):
+    """Founder 2026-12-01: the tail question fires if the answer changes anything in the top 3."""
+    def asked(materiality):
+        rules = copy.deepcopy(load_rules())
+        next(r for r in rules["rules"] if r["issue"] == "tail_side")["materiality"] = materiality
+        svc = MacroToolService(market, LocalConfigProvider(), elicitation_rules=rules)
+        r = _prepare(svc, pair="GBPUSD", expiry=date(2027, 3, 19), level=1.2846)
+        return "q-tail-side" in {q.question_id for q in r.questions}
+    assert asked("top_3_changes") and not asked("top_pick_changes")
+    assert next(r for r in load_rules()["rules"] if r["issue"] == "tail_side")["materiality"] == "top_3_changes"
 
 
 def test_skips_the_question_when_every_answer_gives_the_same_top_pick(svc):
     r = _prepare(svc, pair="USDJPY", expiry=date(2026, 12, 18), level=140.0)
-    assert r.questions == ()
+    assert "q-tail-side" not in {q.question_id for q in r.questions}
 
 
 def test_a_stated_tail_preference_is_not_asked_about(svc):
@@ -62,22 +90,75 @@ def test_a_stated_tail_preference_is_not_asked_about(svc):
 def test_an_answer_updates_the_context_and_closes_the_question(svc):
     r1 = _prepare(svc)
     r2 = svc.prepare_analysis(PrepareAnalysisRequest(
-        context=_ref(r1), answers=(Answer(question_id="q-tail-side", option_id="against_view"),)), ME)
+        context=_ref(r1), answers=(Answer(question_id="q-tail-side", option_id="short_downside_only"),)), ME)
     ctx = svc.store.get_context(r2.context_id, r2.context_version, ME)
-    assert ctx.inputs.objectives.tail_constraint == "against_view"
+    assert ctx.inputs.objectives.tail_constraint == "higher_spot"
     assert ctx.field_sources["objectives.tail_constraint"] == "pm_confirmed"
-    assert r2.questions == ()
+    assert "q-tail-side" not in {q.question_id for q in r2.questions}
+
+
+def _answer_tail(svc, option_id, who=ME, **kw):
+    r1 = svc.prepare_analysis(PrepareAnalysisRequest(
+        view_change=ViewUpdate(pair="USDBRL", expiry=FEB, target=TargetLevel(level=5.60))), who)
+    return svc.prepare_analysis(PrepareAnalysisRequest(
+        context=_ref(r1), answers=(Answer(question_id="q-tail-side", option_id=option_id),)), who)
+
+
+def test_a_remembered_answer_carries_into_the_clients_next_analysis(svc):
+    """Founder 2026-12-01: skip the tail question if this client answered it before (any conversation)."""
+    _answer_tail(svc, "no_short_options")
+    later = Owner(tenant_id=ME.tenant_id, user_id=ME.user_id, conversation_id="another-chat")
+    r = svc.prepare_analysis(PrepareAnalysisRequest(
+        view_change=ViewUpdate(pair="GBPUSD", expiry=date(2027, 3, 19), target=TargetLevel(level=1.2846))), later)
+    assert "q-tail-side" not in {q.question_id for q in r.questions}
+    ctx = svc.store.get_context(r.context_id, r.context_version, later)
+    assert ctx.inputs.objectives.tail_constraint == "both"
+    assert ctx.field_sources["objectives.tail_constraint"] == "client_profile"
+    note = next(n for n in r.notices if n.code == "CLIENT_PREFERENCE_APPLIED")
+    assert "I do not want to be short any optionality" in note.message
+
+
+def test_what_the_host_sends_now_beats_the_remembered_answer(svc):
+    _answer_tail(svc, "no_short_options")
+    r = _prepare(svc, objectives=ObjectivesUpdate(tail_constraint="none"))
+    ctx = svc.store.get_context(r.context_id, r.context_version, ME)
+    assert ctx.inputs.objectives.tail_constraint == "none"
+    assert "CLIENT_PREFERENCE_APPLIED" not in {n.code for n in r.notices}
+
+
+def test_remembered_answers_are_per_client_and_a_decline_is_not_remembered(svc):
+    _answer_tail(svc, "no_short_options")
+    other = Owner(tenant_id="fund-b", user_id="pm-9")
+    assert "q-tail-side" in {q.question_id for q in _prepare_as(svc, other).questions}
+    r1 = _prepare_as(svc, Owner(tenant_id="fund-c", user_id="pm-2"))
+    svc.prepare_analysis(PrepareAnalysisRequest(
+        context=_ref(r1), answers=(Answer(question_id="q-tail-side", declined=True),)),
+        Owner(tenant_id="fund-c", user_id="pm-2"))
+    assert "q-tail-side" in {q.question_id for q in _prepare_as(svc, Owner(tenant_id="fund-c", user_id="pm-2")).questions}
+
+
+def test_without_remember_answer_nothing_carries_over(market):
+    rules = copy.deepcopy(load_rules())
+    next(r for r in rules["rules"] if r["issue"] == "tail_side").pop("remember_answer")
+    svc = MacroToolService(market, LocalConfigProvider(), elicitation_rules=rules)
+    _answer_tail(svc, "no_short_options")
+    assert "q-tail-side" in {q.question_id for q in _prepare(svc).questions}
+
+
+def _prepare_as(svc, who):
+    return svc.prepare_analysis(PrepareAnalysisRequest(
+        view_change=ViewUpdate(pair="USDBRL", expiry=FEB, target=TargetLevel(level=5.60))), who)
 
 
 def test_a_declined_question_is_not_asked_again(svc):
     r1 = _prepare(svc)
     r2 = svc.prepare_analysis(PrepareAnalysisRequest(
         context=_ref(r1), answers=(Answer(question_id="q-tail-side", declined=True),)), ME)
-    assert r2.questions == ()
+    assert "q-tail-side" not in {q.question_id for q in r2.questions}
     assert svc.store.get_context(r2.context_id, r2.context_version, ME).inputs.objectives.tail_constraint == "none"
     r3 = svc.prepare_analysis(PrepareAnalysisRequest(
         context=_ref(r2), objectives=ObjectivesUpdate(primary_objective="Keep cost low")), ME)
-    assert r3.questions == ()
+    assert "q-tail-side" not in {q.question_id for q in r3.questions}
 
 
 def test_an_unknown_option_is_refused(svc):
@@ -123,8 +204,8 @@ def test_untestable_questions_are_kept_and_the_budget_is_respected(market):
     inputs = AnalysisInputs(view=PmView(pair="USDBRL", expiry=FEB, target=TargetLevel(level=5.6)))
     run = Elicitor(facade, engine_call_limit=0).run(inputs, {}, facade.resolve(inputs), set())
     assert run.engine_calls == 0
-    assert [q.question_id for q in run.questions] == ["q-tail-side"]
-    assert run.considered[0].material is None
+    assert [q.question_id for q in run.questions] == ["q-tail-side", "q-overshoot"]
+    assert all(c.material is None for c in run.considered)
 
 
 def test_rules_selector_orders_by_priority_and_caps():
@@ -148,6 +229,6 @@ def test_rules_file_is_well_formed():
                                    for o in rule.get("options", ())),
                      context_field=rule.get("context_field"), decision_consequence=rule["decision_consequence"])
         assert q.for_host()
-        assert rule["materiality"] in {"top_pick_changes", "always"}
+        assert rule["materiality"] in {"top_pick_changes", "top_3_changes", "always"}
         for option in rule.get("options", ()):
             assert set(option["update"]) <= {"view", "objectives", "risk"}

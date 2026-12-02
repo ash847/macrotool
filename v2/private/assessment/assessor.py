@@ -20,6 +20,7 @@ valid so far, marked ``partial``.
 from __future__ import annotations
 
 import json
+import logging
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -31,6 +32,8 @@ from v2.contracts.structures import MarketEvidence, StructureEvidence, Structure
 from v2.contracts.tools import AssessmentPoint, Budget, CandidateResult
 from v2.private import strip_placeholder_marker
 from v2.private.assessment.model import AssessmentModel, ModelRefused
+
+log = logging.getLogger(__name__)
 
 PRINCIPLES_PATH = Path(__file__).with_name("principles.md")
 MAX_POINTS = 6
@@ -138,6 +141,17 @@ class Assessor:
                 calls += 1
                 notices.append(Notice(code="ASSESSMENT_DECLINED", severity="error",
                                       message=f"The assessment model declined this request ({e})."))
+                partial = True
+                break
+            except Exception as e:  # noqa: BLE001 — an API or client error must not surface as a bare tool error
+                calls += 1
+                log.exception("assessment model call %d failed", calls)
+                detail = f"{type(e).__name__}: {str(e)[:300]}"
+                notices.append(Notice(
+                    code="ASSESSMENT_MODEL_ERROR", severity="error",
+                    message=("The specialist assessment could not be completed"
+                             + (" (its first pass is kept; the correction step failed)" if points else "")
+                             + f". {detail}")))
                 partial = True
                 break
             calls += 1

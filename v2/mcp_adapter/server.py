@@ -134,7 +134,10 @@ def build_server(service, *, profile: str = "full", owner: Owner | None = None) 
                     return task.result()
                 waited += PROGRESS_EVERY_S
                 if ctx is not None:
-                    await ctx.report_progress(waited, None, f"MacroTool is working ({waited}s)…")
+                    try:
+                        await ctx.report_progress(waited, None, f"MacroTool is working ({waited}s)…")
+                    except Exception:  # noqa: BLE001 — a progress ping must never fail the call
+                        pass           # (e.g. no request context when the tool is called in-process)
 
     @server.tool(name="prepare_analysis", description=DESCRIPTIONS["prepare_analysis"])
     async def prepare_analysis(request: PrepareAnalysisRequest, ctx: Context | None = None) -> PrepareAnalysisResult:

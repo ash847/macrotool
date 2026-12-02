@@ -14,7 +14,8 @@ CompletionStatus = Literal["complete", "partial", "needs_input", "unsupported", 
 
 # Where a value in the context came from. Every assumption the service relies on
 # is labelled with one of these, so the host can tell the PM what was assumed.
-Source = Literal["pm_confirmed", "pm_stated_in_brief", "host_inline", "inferred", "default"]
+# client_profile = the client's answer to the same question in an earlier analysis (remembered per client).
+Source = Literal["pm_confirmed", "pm_stated_in_brief", "host_inline", "inferred", "default", "client_profile"]
 
 
 class Frozen(BaseModel):

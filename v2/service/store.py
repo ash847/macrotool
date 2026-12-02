@@ -38,6 +38,7 @@ class InMemoryStore:
         self._elicitation: dict[tuple[str, int], ElicitationState] = {}
         self._evidence: dict[tuple[str, str, str], BaseModel] = {}
         self._specs: dict[tuple[str, str, str], BaseModel] = {}
+        self._client_answers: dict[tuple[str, str], dict[str, dict]] = {}
 
     # --- contexts -----------------------------------------------------------
 
@@ -96,3 +97,15 @@ class InMemoryStore:
 
     def get_spec(self, caller: Owner, evidence_id: str) -> BaseModel | None:
         return self._specs.get((caller.tenant_id, caller.user_id, evidence_id))
+
+    # --- client profile: remembered answers -----------------------------------
+    # Keyed by client (tenant + user), NOT by conversation: the point is to carry an
+    # answer into the client's later conversations. Private, like question records.
+
+    def put_client_answer(self, caller: Owner, issue: str, option_id: str, answered_at) -> None:
+        with self._lock:
+            self._client_answers.setdefault((caller.tenant_id, caller.user_id), {})[issue] = {
+                "option_id": option_id, "answered_at": answered_at}
+
+    def get_client_answers(self, caller: Owner) -> dict[str, dict]:
+        return dict(self._client_answers.get((caller.tenant_id, caller.user_id), {}))

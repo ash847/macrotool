@@ -5,9 +5,10 @@ experiment (expert rules vs model judgment vs hybrid):
 
 1. **Detect** — which rules in ``rules.json`` apply to this context version
    (deterministic: the context says what is known, stated or defaulted).
-2. **Test materiality** — for ``top_pick_changes`` rules, re-run the comparison
-   under each possible answer. If the engine's top structure is the same for
-   every answer, asking adds nothing and the question is dropped. This is the
+2. **Test materiality** — for ``top_pick_changes`` / ``top_3_changes`` rules,
+   re-run the comparison under each possible answer. If the engine's top
+   structure (or the set of its top three) is the same for every answer, asking
+   adds nothing and the question is dropped. This is the
    service's "recognise when further questioning adds little value" (plan §1),
    done with engine evidence rather than a model's guess.
 3. **Select** — a ``Selector`` orders and caps the survivors (≤ 3 per round).
@@ -31,6 +32,10 @@ from v2.contracts.context import AnalysisInputs
 from v2.contracts.elicitation import AnswerOption, Question
 
 RULES_PATH = Path(__file__).with_name("rules.json")
+
+# materiality → how many of the engine's top structures an answer must change to be worth asking.
+# "top_3_changes" compares the SET of the top three: a pure reorder inside it doesn't count.
+TESTED_DEPTH = {"top_pick_changes": 1, "top_3_changes": 3}
 
 
 @lru_cache(maxsize=4)
@@ -82,6 +87,9 @@ def _applies(issue: str, inputs: AnalysisInputs, sources: dict, kelly_fallback: 
         return risk.sizing_method == "kelly" and risk.distribution is None
     if issue == "risk_budget":
         return risk.capital is None and risk.loss_budget is None
+    if issue == "overshoot":
+        return (view is not None and view.target.kind != "direction"
+                and "objectives.participate_beyond_target" not in sources)
     if issue == "expected_path":
         return view is not None and view.expected_path == "unspecified"
     return False
@@ -94,12 +102,19 @@ def _fill(text: str, trade) -> str:
                        expiry=f"{trade.resolved_view.expiry:%d %b %Y}")
 
 
+def _fill_plain(text: str) -> str:
+    """Wording with no trade to fill it from (e.g. recalling an answer from an earlier analysis)."""
+    return text.format(pair="the pair", base="the base currency", quote="the quote currency",
+                       up_down_against="moves against the view", expiry="expiry")
+
+
 def _question(rule: dict, trade) -> Question:
     options = tuple(AnswerOption(option_id=o["option_id"], label=_fill(o["label"], trade))
                     for o in rule.get("options", ()))
     return Question(
         question_id=question_id(rule["issue"]), issue=rule["issue"], wording=_fill(rule["wording"], trade),
         priority=1, reason=rule["reason"], blocking=rule["blocking"],
+        ask_before_results=rule.get("ask_before_results", False) and not rule["blocking"],
         default_if_unanswered=None if rule["blocking"] else rule.get("default_if_unanswered"),
         answer_kind=rule["answer_kind"], options=options, context_field=rule.get("context_field"),
         decision_consequence=rule["decision_consequence"],
@@ -139,12 +154,13 @@ class Elicitor:
         ]
         calls = 0
         for c in sorted(candidates, key=lambda c: c.rule["priority"]):
-            if c.rule["materiality"] != "top_pick_changes":
+            depth = TESTED_DEPTH.get(c.rule["materiality"])
+            if depth is None:
                 continue
             needed = len(c.rule["options"])
             if trade.frame is None or calls + needed > self.engine_call_limit:
                 continue  # cannot test: keep it (material unknown), the selector decides
-            c.picks = {o["option_id"]: self._top_pick(apply_update(inputs, o["update"]))
+            c.picks = {o["option_id"]: self._top_picks(apply_update(inputs, o["update"]), depth)
                        for o in c.rule["options"]}
             calls += needed
             c.material = len(set(c.picks.values())) > 1
@@ -152,8 +168,9 @@ class Elicitor:
         questions = [c.question.model_copy(update={"priority": i}) for i, c in enumerate(chosen, 1)]
         return ElicitationRun(questions, candidates, calls)
 
-    def _top_pick(self, inputs: AnalysisInputs) -> str:
-        """The engine's #1 structure for these inputs (vanilla + alternatives), by label."""
+    def _top_picks(self, inputs: AnalysisInputs, depth: int = 1) -> str:
+        """The engine's top ``depth`` structures for these inputs (vanilla + alternatives), by label.
+        Depth 1 → the #1 label; deeper → the sorted set of labels, joined (order inside ignored)."""
         from v2.engine.facade import Stamp, Unsupported
 
         try:
@@ -162,4 +179,7 @@ class Elicitor:
                 trade, (), include_vanilla=True, engine_alternatives=3, stamp=Stamp(None, None, "voi"))
         except Unsupported as e:
             return f"unavailable:{e.code}"
-        return candidates[0].structure.label if candidates else "none"
+        if not candidates:
+            return "none"
+        labels = [c.structure.label for c in candidates[:depth]]
+        return labels[0] if depth == 1 else " | ".join(sorted(labels))

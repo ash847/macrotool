@@ -339,6 +339,11 @@ class EngineFacade:
         if tail_reason:
             notices.append(Notice(code="CONFLICTS_WITH_TAIL_CONSTRAINT", severity="warning",
                                   message=f"{label}: {tail_reason}. Priced for inspection; the engine would not recommend it."))
+        part_reason = participation_exclusion_reason(trade, read.request.family, variant)
+        if part_reason:
+            notices.append(Notice(code="CONFLICTS_WITH_OVERSHOOT_PREFERENCE", severity="warning",
+                                  message=f"{label}: {part_reason}. Priced for inspection; the engine would not "
+                                          "recommend it."))
         pref_reason = preference_exclusion_reason(read.request.family, variant,
                                                   trade.inputs.objectives.structure_constraint)
         if pref_reason:
@@ -514,6 +519,10 @@ class EngineFacade:
                 if reason:
                     why = why or ("pm_tail_constraint", reason)
                     continue
+                reason = participation_exclusion_reason(trade, family, e.variant)
+                if reason:
+                    why = why or ("pm_overshoot_participation", reason)
+                    continue
                 kept.append(e)
             if not kept:
                 code, reason = why
@@ -626,6 +635,51 @@ class EngineFacade:
 # --- helpers -----------------------------------------------------------------
 
 _SHARE = "signed_share_of_total_absolute_contribution"
+
+# ------------------------------------------------------------ overshoot participation
+
+# How far past the target the expiry payoff is checked, in σ√T, and how finely.
+PARTICIPATION_REACH_SIGMA = 3.0
+PARTICIPATION_STEPS = 12
+
+
+def participates_beyond(payoff, target: float, sigma_sqrt_t: float, is_call: bool) -> bool:
+    """True when the expiry payoff (per notional) never falls from the target outward, in the view's
+    direction, and is still rising at the far end (PARTICIPATION_REACH_SIGMA past the target).
+    Fails: 1x2 / 1x1.5 (fall past the short strike), knock-outs and digitals (drop or flat), capped
+    spreads (flat). Passes: vanillas, risk reversals — anything net long beyond its last strike."""
+    import numpy as np
+
+    sign = 1.0 if is_call else -1.0
+    steps = np.linspace(0.0, PARTICIPATION_REACH_SIGMA, PARTICIPATION_STEPS + 1)
+    spots = target * np.exp(sign * steps * sigma_sqrt_t)
+    values = np.asarray(payoff(spots), dtype=float)
+    diffs = np.diff(values)
+    eps = 1e-9
+    return bool((diffs >= -eps).all() and diffs[-1] > eps)
+
+
+def participation_exclusion_reason(trade: ResolvedTrade, family: str, variant) -> str | None:
+    """Why a construction fails the PM's 'participate past the target' preference (None = keeps it,
+    or the preference is off). A payoff the bridge can't build is kept, not guessed at."""
+    if not trade.inputs.objectives.participate_beyond_target or trade.setup.target is None:
+        return None
+    from analytics.payoffs import base_ccy_payoff_for_trade_rec
+
+    ms = trade.setup.market_state
+    try:
+        payoff = base_ccy_payoff_for_trade_rec(
+            family, strikes=list(variant.strikes), barrier=variant.barrier, is_call=trade.is_call,
+            entry_spot=ms.spot, wing_ratio=getattr(variant, "wing_ratio", None),
+            resolved_contract=getattr(variant, "resolved_contract", None))
+        ok = participates_beyond(payoff, trade.setup.target, ms.vol * ms.T ** 0.5, trade.is_call)
+    except Exception:  # noqa: BLE001 — an unbuildable payoff is not evidence against the structure
+        return None
+    if ok:
+        return None
+    side = "rises" if trade.is_call else "falls"
+    return f"its payoff stops growing, or shrinks, if spot {side} well past your target"
+
 
 _GATE_TEXT = {
     "pm_structure_constraint": "Excluded by your structure preference.",
