@@ -553,6 +553,7 @@ def _summary(trade: ResolvedTrade) -> str:
             f"{rv.option_side}s against the forward. Objective: {obj.primary_objective.lower()}; "
             f"structures: {obj.structure_constraint.lower()}; {tails[obj.tail_constraint]}; "
             + ("must keep paying if spot runs past the target; " if obj.participate_beyond_target else "")
+            + ("must make money at the target itself; " if obj.pay_at_target else "")
             + f"management: {obj.trade_management.lower()}. Sized to {sizing}.")
 
 

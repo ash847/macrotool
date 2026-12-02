@@ -135,6 +135,11 @@ class Objectives(Frozen):
         description="True = the PM expects spot may run well past the target and wants to participate: "
                     "only structures whose expiry payoff keeps rising past the target are recommended.",
     )
+    pay_at_target: bool = Field(
+        default=False,
+        description="True = the PM needs to make money if spot finishes exactly at the target: only structures "
+                    "with a positive net P&L at the target at expiry (premium included) are recommended.",
+    )
 
 
 class StatedDistribution(Frozen):
@@ -222,6 +227,7 @@ class ObjectivesUpdate(Frozen):
     trade_management: TradeManagement | None = None
     tail_constraint: TailConstraint | None = None
     participate_beyond_target: bool | None = None
+    pay_at_target: bool | None = None
 
 
 class RiskUpdate(Frozen):

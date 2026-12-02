@@ -189,6 +189,7 @@ class CandidateResult(Frozen):
 ExclusionCode = Literal[
     "pm_tail_constraint",
     "pm_overshoot_participation",
+    "pm_target_precision",
     "pm_structure_constraint",
     "target_required",
     "target_too_close",

@@ -28,9 +28,9 @@
     },
     {
       "issue": "target_precision",
-      "enabled": false,
+      "enabled": true,
       "source": "Founder, 2026-12-01. Why: the engine optimises over a distribution, not the exact target, so top picks sometimes pay nothing at the PM's level (seen in the 2026-12-01 dry run: every USDBRL engine pick bought a strike above the 5.60 target). Clients who expect a payout at their level can be disappointed; asking gives a better first experience.",
-      "_open": "OFF until engineering adds what 'yes' does (proposal: drop any structure whose expiry P&L at the target is not positive) and a trigger. Founder to decide: ask_before_results? 'reason' and 'default_if_unanswered' are engineering placeholders for the founder to replace. 'Med priority' mapped to 15.",
+      "_open": "Founder decided 2026-12-02: 'yes' = drop structures whose net P&L at the target at expiry, premium included, is not positive (the engine's own target P&L figure). Still to decide: ask_before_results? 'reason' and 'default_if_unanswered' are engineering placeholders. 'Med priority' mapped to 15.",
       "applies_when": "No target-precision preference has been set for this context, and the view has a target level.",
       "priority": 15,
       "blocking": false,
@@ -66,7 +66,8 @@
     },
     {
       "issue": "kelly_distribution",
-      "enabled": true,
+      "enabled": false,
+      "_open": "PARKED by founder 2026-12-02 until the other questions work. To-do: MCP has no input screens, so the elicitation must be rebuilt (proposal: a market-implied ladder Claude shows and the PM edits in words; later an MCP App widget or a link to a hosted page)",
       "source": "Kelly distribution rule (CLAUDE.md, plan 'Rules that carry over').",
       "applies_when": "Kelly sizing is chosen and no distribution is stated for this pair and expiry.",
       "priority": 20,

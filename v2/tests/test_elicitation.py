@@ -168,7 +168,16 @@ def test_an_unknown_option_is_refused(svc):
     assert r2.readiness == "unsupported" and r2.notices[0].code == "UNKNOWN_OPTION"
 
 
-def test_kelly_without_a_distribution_asks_for_one(svc):
+def test_kelly_question_is_parked(svc):
+    """Founder 2026-12-02: Kelly is parked until the other questions work; the rule stays, switched off."""
+    r = _prepare(svc, risk=RiskUpdate(sizing_method="kelly"), objectives=ObjectivesUpdate(tail_constraint="none"))
+    assert "q-kelly-distribution" not in {q.question_id for q in r.questions}
+
+
+def test_kelly_without_a_distribution_asks_for_one_when_enabled(market):
+    rules = copy.deepcopy(load_rules())
+    next(r for r in rules["rules"] if r["issue"] == "kelly_distribution")["enabled"] = True
+    svc = MacroToolService(market, LocalConfigProvider(), elicitation_rules=rules)
     r = _prepare(svc, risk=RiskUpdate(sizing_method="kelly"),
                  objectives=ObjectivesUpdate(tail_constraint="none"))
     q = next(q for q in r.questions if q.question_id == "q-kelly-distribution")
@@ -204,7 +213,7 @@ def test_untestable_questions_are_kept_and_the_budget_is_respected(market):
     inputs = AnalysisInputs(view=PmView(pair="USDBRL", expiry=FEB, target=TargetLevel(level=5.6)))
     run = Elicitor(facade, engine_call_limit=0).run(inputs, {}, facade.resolve(inputs), set())
     assert run.engine_calls == 0
-    assert [q.question_id for q in run.questions] == ["q-tail-side", "q-overshoot"]
+    assert [q.question_id for q in run.questions] == ["q-tail-side", "q-overshoot", "q-target-precision"]
     assert all(c.material is None for c in run.considered)
 
 

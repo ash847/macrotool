@@ -344,6 +344,11 @@ class EngineFacade:
             notices.append(Notice(code="CONFLICTS_WITH_OVERSHOOT_PREFERENCE", severity="warning",
                                   message=f"{label}: {part_reason}. Priced for inspection; the engine would not "
                                           "recommend it."))
+        target_reason = target_precision_exclusion_reason(trade, variant)
+        if target_reason:
+            notices.append(Notice(code="CONFLICTS_WITH_TARGET_PREFERENCE", severity="warning",
+                                  message=f"{label}: {target_reason}. Priced for inspection; the engine would not "
+                                          "recommend it."))
         pref_reason = preference_exclusion_reason(read.request.family, variant,
                                                   trade.inputs.objectives.structure_constraint)
         if pref_reason:
@@ -456,6 +461,8 @@ class EngineFacade:
         )
         best = None
         for v in variants:
+            if target_precision_exclusion_reason(trade, v):
+                continue
             s = self._engine_built(trade, "vanilla", v, None, "vanilla_reference", self._score(trade, "vanilla", v))
             if s.score_ccy is not None and (best is None or s.score_ccy > best.score_ccy):
                 best = s
@@ -522,6 +529,10 @@ class EngineFacade:
                 reason = participation_exclusion_reason(trade, family, e.variant)
                 if reason:
                     why = why or ("pm_overshoot_participation", reason)
+                    continue
+                reason = target_precision_exclusion_reason(trade, e.variant)
+                if reason:
+                    why = why or ("pm_target_precision", reason)
                     continue
                 kept.append(e)
             if not kept:
@@ -679,6 +690,21 @@ def participation_exclusion_reason(trade: ResolvedTrade, family: str, variant) -
         return None
     side = "rises" if trade.is_call else "falls"
     return f"its payoff stops growing, or shrinks, if spot {side} well past your target"
+
+
+# ------------------------------------------------------------------ target precision
+
+
+def target_precision_exclusion_reason(trade: ResolvedTrade, variant) -> str | None:
+    """Why a construction fails the PM's 'must make money at the target' preference (None = keeps it, or the
+    preference is off). Uses the engine's own net P&L at the target at expiry, premium included — the same
+    figure the PM sees — so what is dropped always matches what is shown. Unknown P&L is kept, not guessed."""
+    if not trade.inputs.objectives.pay_at_target or trade.setup.target is None:
+        return None
+    pnl = getattr(getattr(variant, "economics", None), "target_net_pnl_pct", None)
+    if pnl is None or not math.isfinite(pnl) or pnl > 1e-9:
+        return None
+    return "it doesn't make money if spot finishes exactly at your target, once the premium is counted"
 
 
 _GATE_TEXT = {

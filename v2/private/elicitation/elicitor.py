@@ -87,6 +87,9 @@ def _applies(issue: str, inputs: AnalysisInputs, sources: dict, kelly_fallback: 
         return risk.sizing_method == "kelly" and risk.distribution is None
     if issue == "risk_budget":
         return risk.capital is None and risk.loss_budget is None
+    if issue == "target_precision":
+        return (view is not None and view.target.kind != "direction"
+                and "objectives.pay_at_target" not in sources)
     if issue == "overshoot":
         return (view is not None and view.target.kind != "direction"
                 and "objectives.participate_beyond_target" not in sources)
