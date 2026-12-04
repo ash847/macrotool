@@ -156,6 +156,11 @@ class ScenarioCell(Frozen):
 
 class ScenarioSet(EvidenceStamp):
     cells: tuple[ScenarioCell, ...]
+    row_meanings: dict[str, str] = Field(
+        default_factory=dict, description="What each row (time checkpoint) means, in plain words.")
+    column_meanings: dict[str, str] = Field(
+        default_factory=dict, description="What each column (spot/vol path) means, in plain words.")
+    sigma_note: str | None = Field(default=None, description="What 'a standard deviation' means in the columns.")
 
 
 class CellPnl(Frozen):
@@ -168,6 +173,7 @@ class ContributionShare(Frozen):
 
     scenario: str
     signed_share: float = Field(ge=-1, le=1)
+    cell_id: str | None = Field(default=None, description="The ScenarioCell this is; see the row and column meanings.")
 
 
 class CandidateResult(Frozen):
@@ -183,6 +189,28 @@ class CandidateResult(Frozen):
     )
     contributors: tuple[ContributionShare, ...] = ()
     detractors: tuple[ContributionShare, ...] = ()
+    standing: str | None = Field(
+        default=None, description="Where this structure stands against #1, in words (e.g. 'Close behind #1.').")
+    drivers: dict[str, str] = Field(
+        default_factory=dict,
+        description="Which kinds of scenario hold this structure up or drag it down, in words "
+                    "(e.g. {'the move': 'main support', 'time': 'drags'}). See ScenarioLens.driver_meanings.",
+    )
+
+
+class ScenarioLens(Frozen):
+    """How MacroTool weighs the scenarios for this view: the weighting context that fired, its
+    description, and the market state behind it. For explaining a ranking when asked; it never
+    overrides the ranking. The weights themselves are not shown."""
+
+    name: str
+    adjusted_for: tuple[str, ...] = Field(
+        default=(), description="Further adjustments to the weighting from the PM's stated preferences.")
+    market_behavior: str | None = None
+    trade_guidance: str | None = None
+    market_state: tuple[str, ...] = ()
+    driver_meanings: dict[str, str] = Field(default_factory=dict)
+    note: str
 
 
 # Public exclusion vocabulary. Engine-internal gate names never reach the host.
@@ -221,6 +249,7 @@ class CompareStructuresRequest(_TradeSelector):
 
 class CompareStructuresResult(_AnalysisResult):
     scenarios: ScenarioSet | None = None
+    scenario_lens: ScenarioLens | None = None
     candidates: tuple[CandidateResult, ...] = Field(default=(), description="In rank order.")
     exclusions: tuple[Exclusion, ...] = ()
     alternatives_basis: str | None = Field(

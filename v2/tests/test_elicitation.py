@@ -48,6 +48,9 @@ def test_asks_about_tails_when_the_answer_changes_the_top_pick(svc):
     assert [o.option_id for o in q.options] == ["no_short_options", "short_downside_only",
                                                  "short_upside_only", "explore_all"]
     assert q.ask_before_results     # founder 2026-12-01: ask before results unless already answered
+    labels = {o.option_id: o.label for o in q.options}   # founder 2026-12-03: name the pair, not up/downside
+    assert labels["short_downside_only"] == "I don't mind being short if USDBRL falls, but never if it rises"
+    assert labels["short_upside_only"] == "I don't mind being short if USDBRL rises, but never if it falls"
     assert r.readiness == "ready_with_defaults" and r.status == "complete"
 
 
@@ -215,6 +218,24 @@ def test_untestable_questions_are_kept_and_the_budget_is_respected(market):
     assert run.engine_calls == 0
     assert [q.question_id for q in run.questions] == ["q-tail-side", "q-overshoot", "q-target-precision"]
     assert all(c.material is None for c in run.considered)
+
+
+@pytest.mark.parametrize("pair,level", [("USDBRL", 5.60), ("USDJPY", 150.0), ("EURUSD", 1.20)])
+def test_shared_pricing_gives_the_same_picks_as_separate_runs(market, monkeypatch, pair, level):
+    # 2026-12-03: the materiality runs price once and re-filter per answer. Must match pricing each run afresh.
+    import contextlib
+
+    from v2.contracts.context import AnalysisInputs, PmView
+    from v2.engine import facade as facade_mod
+
+    facade = facade_mod.EngineFacade(market, LocalConfigProvider().current())
+    inputs = AnalysisInputs(view=PmView(pair=pair, expiry=FEB, target=TargetLevel(level=level)))
+    shared = Elicitor(facade).run(inputs, {}, facade.resolve(inputs), set())
+    monkeypatch.setattr(facade_mod, "shared_pricing", contextlib.nullcontext)
+    separate = Elicitor(facade).run(inputs, {}, facade.resolve(inputs), set())
+    assert [c.picks for c in shared.considered] == [c.picks for c in separate.considered]
+    assert any(c.picks for c in shared.considered)
+    assert shared.engine_calls == separate.engine_calls == 8
 
 
 def test_rules_selector_orders_by_priority_and_caps():

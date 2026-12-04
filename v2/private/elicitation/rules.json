@@ -1,5 +1,4 @@
 {
-  "_placeholder": "Rules drafted by engineering from the agent prompt; awaiting the founder's review of wording, options and priority (required_inputs.md item 5). Delete this key to sign off.",
   "_about": "PRIVATE. Which specialist questions MacroTool may ask before analysing. Never sent to the host. Edit wording, priority, options and on/off here; Python only detects when a rule applies and checks whether the answer could change the top structure. Placeholders: {pair}, {base}, {quote}, {up_down_against} ('falls' for a USD-up view, etc.), {expiry}.",
   "max_questions_per_round": 3,
   "rules": [
@@ -7,7 +6,7 @@
       "issue": "tail_side",
       "enabled": true,
       "source": "Founder, 2026-12-01. 'Short options' means uncovered short options only (structures that can lose more than their premium); covered shorts such as a 1x1 spread or the 1x2x1 are not affected.",
-      "_open": "Founder to decide: whether option labels should name the pair (e.g. 'if USDBRL rises') instead of upside/downside. 'reason' and 'default_if_unanswered' are engineering placeholders for the founder to replace.",
+      "_open": "Founder decided 2026-12-03: option labels name the pair ('if USDBRL falls'), filled from the trade; 'the pair' when recalling a remembered answer. 'reason' and 'default_if_unanswered' approved by founder 2026-12-03.",
       "applies_when": "No tail preference has been set or confirmed for this context, and the client has not answered it in an earlier analysis (remember_answer).",
       "priority": 10,
       "blocking": false,
@@ -19,8 +18,8 @@
       "answer_kind": "choice",
       "options": [
         {"option_id": "no_short_options", "label": "I do not want to be short any optionality", "update": {"objectives": {"tail_constraint": "both"}}},
-        {"option_id": "short_downside_only", "label": "I don't mind being short to downside but never to upside", "update": {"objectives": {"tail_constraint": "higher_spot"}}},
-        {"option_id": "short_upside_only", "label": "I don't mind being short to upside, but never to downside", "update": {"objectives": {"tail_constraint": "lower_spot"}}},
+        {"option_id": "short_downside_only", "label": "I don't mind being short if {pair} falls, but never if it rises", "update": {"objectives": {"tail_constraint": "higher_spot"}}},
+        {"option_id": "short_upside_only", "label": "I don't mind being short if {pair} rises, but never if it falls", "update": {"objectives": {"tail_constraint": "lower_spot"}}},
         {"option_id": "explore_all", "label": "I am happy to explore all structures", "update": {"objectives": {"tail_constraint": "none"}}}
       ],
       "materiality": "top_3_changes",
@@ -30,7 +29,7 @@
       "issue": "target_precision",
       "enabled": true,
       "source": "Founder, 2026-12-01. Why: the engine optimises over a distribution, not the exact target, so top picks sometimes pay nothing at the PM's level (seen in the 2026-12-01 dry run: every USDBRL engine pick bought a strike above the 5.60 target). Clients who expect a payout at their level can be disappointed; asking gives a better first experience.",
-      "_open": "Founder decided 2026-12-02: 'yes' = drop structures whose net P&L at the target at expiry, premium included, is not positive (the engine's own target P&L figure). Still to decide: ask_before_results? 'reason' and 'default_if_unanswered' are engineering placeholders. 'Med priority' mapped to 15.",
+      "_open": "Founder decided 2026-12-02: 'yes' = drop structures whose net P&L at the target at expiry, premium included, is not positive (the engine's own target P&L figure). Founder decided 2026-12-03: the structure must also pay at the target itself (gross payoff > 0); a net credit kept while the options expire worthless does not count. Founder decided 2026-12-03: not ask_before_results (Claude chooses when to ask; results until then use the default). 'reason' and 'default_if_unanswered' approved by founder 2026-12-03. 'Med priority' mapped to 15.",
       "applies_when": "No target-precision preference has been set for this context, and the view has a target level.",
       "priority": 15,
       "blocking": false,
@@ -49,7 +48,7 @@
       "issue": "overshoot",
       "enabled": true,
       "source": "Founder, 2026-12-01. Why: a PM may hold a conservative view where spot can easily carry on past the target; then we need to structure accordingly.",
-      "_open": "Founder decided 2026-12-02: 'participate' = drop structures whose expiry payoff stops rising, or falls, past the target (checked out to 3σ√T beyond it). Still to decide: ask_before_results? 'reason' and 'default_if_unanswered' are engineering placeholders. 'Med priority' mapped to 15.",
+      "_open": "Founder decided 2026-12-02: 'participate' = drop structures whose expiry payoff stops rising, or falls, past the target (checked out to 3σ√T beyond it). Founder decided 2026-12-03: not ask_before_results (Claude chooses when to ask; results until then use the default). 'reason' and 'default_if_unanswered' approved by founder 2026-12-03. 'Med priority' mapped to 15.",
       "applies_when": "No overshoot view has been set for this context, and the view has a target level.",
       "priority": 15,
       "blocking": false,

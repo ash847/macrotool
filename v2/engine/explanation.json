@@ -1,0 +1,116 @@
+{
+  "_comment": "Wording MacroTool V2 returns so the host can explain a ranking in its own sentences (founder, 2026-12-04). Every figure stays in the engine; this file turns engine quantities into words. Edit the wording and thresholds here, not in Python. Row and column meanings were checked against analytics/scenario_generator.py on 2026-12-04: if the grid changes, update them.",
+  "_open": "Engineering wrote the thresholds and wording; the founder has not yet reviewed them.",
+
+  "scenario_rows": {
+    "2w": "Two weeks in, with most of the option's time still to run. Marked to market. Shows what an early, fast move is worth.",
+    "25%T": "A quarter of the way to expiry. Marked to market.",
+    "50%T": "Halfway to expiry. Marked to market.",
+    "Expiry": "At expiry: what the structure pays, with no time value left."
+  },
+  "scenario_columns": {
+    "S": "No move: spot unchanged from today. What the passage of time does on its own (time decay, plus the forward rolling down towards spot).",
+    "t%→K": "On track: spot has moved towards the target in step with the time elapsed (a quarter of the way at 25%T, halfway at 50%T). A steady move that has not arrived yet.",
+    "K−½σ": "Falls short: spot finishes half a standard deviation short of the target, on the view's side. The move happens but undershoots.",
+    "K": "Target hit: spot is at the target.",
+    "K+½σ": "Overshoot: spot is half a standard deviation beyond the target.",
+    "−½σ": "Mild adverse: spot has moved half a standard deviation against the view from today's level.",
+    "−1σ": "Full reversal: spot has moved one standard deviation against the view from today's level.",
+    "Δvol": "Vol moves: spot unchanged, implied vol moved a little up and a little down, the two results averaged. Shows whether the structure gains or loses when vol moves either way."
+  },
+  "scenario_column_labels": {
+    "S": "No move", "t%→K": "On track", "K−½σ": "Falls short", "K": "Target hit", "K+½σ": "Overshoot",
+    "−½σ": "Mild adverse", "−1σ": "Full reversal", "Δvol": "Vol moves"
+  },
+  "scenario_sigma_note": "A standard deviation here is implied vol times the square root of the time elapsed at that row, so it widens row by row.",
+
+  "drivers": {
+    "Carry": {"name": "time", "meaning": "Scenarios where spot does not move: time decay and carry."},
+    "Directional": {"name": "the move", "meaning": "Scenarios where spot moves the view's way: on track, falling short, at the target, overshooting."},
+    "Adverse": {"name": "adverse moves", "meaning": "Scenarios where spot moves against the view."},
+    "Vega": {"name": "vol", "meaning": "Scenarios where only implied vol moves."}
+  },
+  "driver_roles": {
+    "_how": "Each driver's signed share of the structure's total absolute weighted contribution. First matching band wins.",
+    "bands": [
+      {"min_share": 0.4, "word": "main support"},
+      {"min_share": 0.1, "word": "supports"},
+      {"min_share": -0.1, "word": "barely matters"},
+      {"min_share": -0.4, "word": "drags"},
+      {"min_share": -1.0, "word": "main drag"}
+    ]
+  },
+
+  "standing": {
+    "_how": "Gap to the #1 structure's scenario-weighted P&L, as a share of the largest absolute weighted P&L among the compared structures. First band the gap is below wins.",
+    "leader": "Ranked first.",
+    "bands": [
+      {"below": 0.03, "word": "Level with #1: the difference is too small to matter."},
+      {"below": 0.15, "word": "Close behind #1."},
+      {"below": 0.4, "word": "Clearly behind #1."},
+      {"below": 1e9, "word": "Well behind #1."}
+    ],
+    "unsized": "Could not be sized, so it is ranked last."
+  },
+
+  "market_state": {
+    "carry_regime": {
+      "0": "Carry is small next to vol: it is noise and does not shape the trade.",
+      "1": "Carry is meaningful next to vol.",
+      "2": "Carry is strong next to vol: it shapes the trade."
+    },
+    "with_carry": {
+      "true": "The view runs with the carry: holding the position earns it.",
+      "false": "The view runs against the carry: holding the position costs it."
+    },
+    "target_distance": {
+      "_how": "Target's distance from the forward, in standard deviations to expiry (the measure the weighting contexts use). First band it is at or below wins.",
+      "bands": [
+        {"max": 0.5, "word": "The target is close to the forward: a small move for this horizon."},
+        {"max": 1.25, "word": "The target is a moderate distance from the forward for this horizon."},
+        {"max": 1.5, "word": "The target is a stretch for this horizon."},
+        {"max": 1e9, "word": "The target is far for this horizon: it needs a big move."}
+      ]
+    },
+    "tenor": {
+      "_how": "Years to expiry. First band it is below wins.",
+      "bands": [
+        {"below": 0.083, "word": "The trade is short-dated (under a month)."},
+        {"below": 0.5, "word": "The trade runs between one and six months."},
+        {"below": 1e9, "word": "The trade is long-dated (over six months)."}
+      ]
+    },
+    "vol": {
+      "high_above": 0.2,
+      "high": "Implied vol is high for an FX pair.",
+      "normal": null
+    }
+  },
+
+  "contexts": {
+    "_how": "Plain names for the weighting contexts. A context with no entry is shown by its id with underscores as spaces.",
+    "classic_carry": "Classic carry",
+    "big_move": "Big move",
+    "short_dated": "Short-dated",
+    "counter_carry": "Against strong carry",
+    "counter_carry_strong": "Against strong carry",
+    "carry_momentum_extended": "Carry momentum, extended target",
+    "carry_capture": "Carry capture",
+    "directional_with_carry": "Directional with carry",
+    "vol_dominated": "Vol-dominated",
+    "directional_low_carry": "Directional, little carry",
+    "long_dated": "Long-dated",
+    "speculative_far": "Speculative, far target",
+    "speculative_near": "Speculative, near target",
+    "high_vol": "High vol",
+    "cheap_carry": "Cheap carry",
+    "conservative_carry": "Conservative carry",
+    "delta_carry": "Delta carry"
+  },
+  "no_context": {
+    "name": "Even weighting",
+    "market_behavior": "No market regime in MacroTool matched this view, so every scenario counts the same.",
+    "trade_guidance": null
+  },
+  "lens_note": "How MacroTool weighs the scenarios for this view. Use it to explain a ranking or a scenario's importance when the PM asks; it never overrides the ranking."
+}

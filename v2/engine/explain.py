@@ -1,0 +1,104 @@
+"""Turns engine quantities into the words a host uses to explain a ranking (founder, 2026-12-04).
+
+Numbers stay in the engine. The host gets:
+
+* what each scenario row and column means, so it can describe a cell ("the target reached
+  halfway through") instead of reciting a cell code;
+* for each structure, where it stands against #1, and which kinds of scenario hold it up or
+  drag it down, in words;
+* the weighting context that fired, its commentary, and the market state behind it.
+
+Wording and thresholds live in ``explanation.json``.
+"""
+
+from __future__ import annotations
+
+import json
+import math
+from functools import lru_cache
+from pathlib import Path
+
+PATH = Path(__file__).with_name("explanation.json")
+
+
+@lru_cache(maxsize=1)
+def words() -> dict:
+    with open(PATH) as f:
+        return json.load(f)
+
+
+def scenario_meanings(rows: set[str], columns: set[str]) -> tuple[dict[str, str], dict[str, str], str]:
+    w = words()
+    return ({r: w["scenario_rows"][r] for r in rows if r in w["scenario_rows"]},
+            {c: w["scenario_columns"][c] for c in columns if c in w["scenario_columns"]},
+            w["scenario_sigma_note"])
+
+
+def cell_label(row: str, column: str) -> str:
+    return f"{words()['scenario_column_labels'].get(column, column)} · {row}"
+
+
+def standing(score: float | None, leader: float | None, scale: float) -> str:
+    w = words()["standing"]
+    if score is None:
+        return w["unsized"]
+    if leader is None or score >= leader:
+        return w["leader"]
+    gap = (leader - score) / scale if scale > 0 else 0.0
+    return next(b["word"] for b in w["bands"] if gap < b["below"])
+
+
+def standings(scores: list[float | None]) -> list[str]:
+    """One phrase per structure, in rank order (scores already sorted best first)."""
+    sized = [s for s in scores if s is not None]
+    leader = sized[0] if sized else None
+    scale = max((abs(s) for s in sized), default=0.0)
+    out = []
+    for i, s in enumerate(scores):
+        out.append(words()["standing"]["leader"] if i == 0 and s is not None else standing(s, leader, scale))
+    return out
+
+
+def driver_roles(contribs: dict[str, float]) -> dict[str, str]:
+    """{driver name: role word}, e.g. {"the move": "main support", "time": "drags"}."""
+    w = words()
+    total = math.fsum(abs(v) for v in contribs.values())
+    out = {}
+    for bucket, value in contribs.items():
+        meta = w["drivers"].get(bucket)
+        if meta is None:
+            continue
+        share = value / total if total > 0 else 0.0
+        out[meta["name"]] = next(b["word"] for b in w["driver_roles"]["bands"] if share >= b["min_share"])
+    return out
+
+
+def driver_meanings() -> dict[str, str]:
+    return {m["name"]: m["meaning"] for m in words()["drivers"].values()}
+
+
+def market_state_sentences(ms) -> tuple[str, ...]:
+    w = words()["market_state"]
+    out = [w["carry_regime"][str(ms.carry_regime)]]
+    if ms.carry_regime:
+        out.append(w["with_carry"]["true" if ms.with_carry else "false"])
+    if ms.target_z is not None:
+        z = abs(ms.target_z)
+        out.append(next(b["word"] for b in w["target_distance"]["bands"] if z <= b["max"]))
+    out.append(next(b["word"] for b in w["tenor"]["bands"] if ms.T < b["below"]))
+    vol_word = w["vol"]["high"] if ms.vol > w["vol"]["high_above"] else w["vol"]["normal"]
+    if vol_word:
+        out.append(vol_word)
+    return tuple(out)
+
+
+def context_name(ctx_id: str) -> str:
+    return words()["contexts"].get(ctx_id) or ctx_id.replace("_", " ").capitalize()
+
+
+def no_context() -> dict:
+    return words()["no_context"]
+
+
+def lens_note() -> str:
+    return words()["lens_note"]

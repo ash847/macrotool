@@ -114,7 +114,7 @@ Scoring remains optional evidence. An assessment may disagree with it when the r
 
 **Leakage through outputs (accepted risk, to be managed).** Questions, reasons and assessments returned to the host gradually reveal the method, even with server-side fields withheld. This is a design choice, not a defect: decide per field what is returned, keep the casebook and rules private, and review returned material for over-disclosure when the casebook grows.
 
-**MVP acceptance.** MacroTool asks consequential questions before suggesting structures, avoids unnecessary interrogation and supports its numerical claims with engine evidence. It can critique a candidate independently of the standard pack's ranking.
+**MVP acceptance.** MacroTool asks consequential questions before suggesting structures, avoids unnecessary interrogation and supports its numerical claims with engine evidence. It can critique a candidate independently of the standard pack's ranking. *(Deferred to the roadmap by the founder, 2026-12-03: the written critique, `assess_trade`, is switched off for the MVP; a PM's own structure is set against the alternatives by `compare_structures`.)*
 
 **Medium-term target.** A versioned private elicitation and judgment service with measured quality, controlled knowledge releases and model-provider portability. Interpretable explanations without distributing the underlying expertise library.
 
@@ -191,7 +191,7 @@ Material ambiguities must be resolved before dependent calculations. Other missi
 
 A changed assumption creates a new context version. Results identify which version they use.
 
-**Context ownership with a host that drops IDs.** Hosts sometimes lose or paraphrase identifiers and restate answers in their own words. Tools accept either a `context_id` or an inline restatement of the key context (or both). When both are given and they disagree, MacroTool reports the mismatch and asks which is right rather than silently trusting either.
+**Context ownership with a host that drops IDs.** Hosts sometimes lose or paraphrase identifiers and restate answers in their own words. Tools accept either a `context_id` or an inline restatement of the key context (or both). When both are given and they disagree, MacroTool reports the mismatch and analyses nothing rather than silently trusting either. *(Founder, 2026-12-04: the host resolves it without asking — a value the PM stated in the conversation is a change, sent through `prepare_analysis` and announced in one line; anything else is the host's slip and the held value wins; an old version is re-run on the latest. The host asks only when it cannot tell whether the PM stated it.)*
 
 Send only information required for the task. Defer broad portfolio ingestion and persistent customer memory.
 

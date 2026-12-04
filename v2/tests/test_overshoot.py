@@ -78,3 +78,16 @@ def test_the_question_is_asked_and_a_stated_answer_closes_it(market):
         view_change=ViewUpdate(pair="USDBRL", expiry=FEB, target=TargetLevel(level=5.60)),
         objectives=ObjectivesUpdate(participate_beyond_target=False)), ME)
     assert "q-overshoot" not in {q.question_id for q in stated.questions}
+
+
+def test_a_capped_put_spread_does_not_count_as_participating():
+    # Found 2026-12-03: a 1x1 put spread pays a fixed quote amount past its lower strike; per base-ccy notional
+    # that is (K1−K2)/S, which grows only because spot fell. It must not pass as "keeps paying".
+    import numpy as np
+    from v2.engine.facade import participates_beyond
+
+    k1, k2 = 155.0, 150.0
+    put_spread = lambda s: (np.maximum(k1 - s, 0.0) - np.maximum(k2 - s, 0.0)) / s
+    vanilla_put = lambda s: np.maximum(k1 - s, 0.0) / s
+    assert not participates_beyond(put_spread, 150.0, 0.05, is_call=False)
+    assert participates_beyond(vanilla_put, 150.0, 0.05, is_call=False)

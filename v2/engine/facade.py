@@ -21,6 +21,8 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+from contextlib import contextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Mapping
 
@@ -41,6 +43,7 @@ from v2.contracts.tools import (
     ContributionShare,
     Exclusion,
     ScenarioCell,
+    ScenarioLens,
     ScenarioSet,
 )
 from v2.engine.market import MarketData, engine_version
@@ -122,6 +125,36 @@ def _digest(*parts) -> str:
 
 def _pct(x: float | None) -> float | None:
     return None if x is None else x * 100.0
+
+
+# Pricing shared across engine runs that differ only in answers that filter priced constructions (tail,
+# overshoot, target precision). The elicitor's materiality test re-runs the comparison once per answer option;
+# inside ``shared_pricing()`` the expensive part (pricing + scenario scoring) runs once and each run only
+# re-applies its filters. Scoped per call (a ContextVar), so concurrent requests never share entries.
+_PRICING_CACHE: ContextVar[dict | None] = ContextVar("_PRICING_CACHE", default=None)
+_FILTER_ONLY_FIELDS = ("tail_constraint", "participate_beyond_target", "pay_at_target")
+
+
+@contextmanager
+def shared_pricing():
+    token = _PRICING_CACHE.set({})
+    try:
+        yield
+    finally:
+        _PRICING_CACHE.reset(token)
+
+
+def _cached(trade: "ResolvedTrade", what: str, build):
+    cache = _PRICING_CACHE.get()
+    if cache is None:
+        return build()
+    dump = trade.inputs.model_dump(mode="json")
+    for f in _FILTER_ONLY_FIELDS:
+        (dump.get("objectives") or {}).pop(f, None)
+    key = (what, json.dumps(dump, sort_keys=True, default=str))
+    if key not in cache:
+        cache[key] = build()
+    return cache[key]
 
 
 class EngineFacade:
@@ -344,7 +377,7 @@ class EngineFacade:
             notices.append(Notice(code="CONFLICTS_WITH_OVERSHOOT_PREFERENCE", severity="warning",
                                   message=f"{label}: {part_reason}. Priced for inspection; the engine would not "
                                           "recommend it."))
-        target_reason = target_precision_exclusion_reason(trade, variant)
+        target_reason = target_precision_exclusion_reason(trade, read.request.family, variant)
         if target_reason:
             notices.append(Notice(code="CONFLICTS_WITH_TARGET_PREFERENCE", severity="warning",
                                   message=f"{label}: {target_reason}. Priced for inspection; the engine would not "
@@ -409,9 +442,13 @@ class EngineFacade:
                                             reason=e.message))
 
         if include_vanilla:
-            vanilla = self._vanilla_reference(trade)
+            vanilla, filtered = self._vanilla_reference(trade)
             if vanilla is not None:
                 scored.append(vanilla)
+            elif filtered:
+                notices.append(Notice(code="NO_VANILLA_REFERENCE", message=(
+                    "No vanilla makes money at the target once its premium is counted, so none is shown "
+                    "(the PM's 'make money at the target' preference).")))
             else:
                 notices.append(Notice(code="NO_VANILLA_REFERENCE", message="No vanilla could be priced for this view."))
 
@@ -425,48 +462,95 @@ class EngineFacade:
                          f"{'family' if len(alts) == 1 else 'families'} for this view by scenario-weighted P&L, "
                          "best construction of each, after your structure and tail preferences.")
             else:
-                notices.append(Notice(code="NO_ALTERNATIVES",
-                                      message="The engine found no eligible alternative for this view."))
+                pm = _preference_exclusions(exclusions)
+                notices.append(Notice(code="NO_ALTERNATIVES", message=(
+                    "The engine found no eligible alternative for this view"
+                    + (f". The PM's preferences ruled out: {pm}." if pm else "."))))
 
         scored = _dedupe(scored)
+        if not scored and (include_vanilla or n_alt):
+            pm = _preference_exclusions(exclusions)
+            prefs = _active_preferences(trade)
+            if prefs:
+                notices.append(Notice(code="PREFERENCES_LEAVE_NOTHING", severity="warning", message=(
+                    f"Nothing meets all of the PM's preferences for this view ({prefs})"
+                    + (f"; they ruled out: {pm}" if pm else "")
+                    + ". Say so plainly, name which preference removes what, and ask the PM which one to relax. "
+                      "Do not suggest a structure MacroTool has not priced.")))
         origin_order = {"requested": 0, "vanilla_reference": 1, "engine_alternative": 2}
         scored.sort(key=lambda s: (s.score_ccy is None, -(s.score_ccy or 0.0), origin_order[s.origin], s.label))
         if any(s.score_ccy is None for s in scored):
             notices.append(Notice(code="UNSIZED_CANDIDATE",
                                   message="A candidate could not be sized, so it is ranked last."))
 
+        from knowledge_engine.scenario_scorer import driver_contribs
+        from v2.engine import explain
+
         fit = self._fit_pct(trade)
+        scenario_set = self._scenario_set(trade, stamp)
+        from knowledge_engine.scenario_scorer import CELL_COL_LABELS
+
+        # The engine names contributors with its own labels; key them to cells, then use V2's labels.
+        cell_ids = {f"{CELL_COL_LABELS.get(c.column, c.column)} · {c.row}": c.cell_id for c in scenario_set.cells}
+        v2_labels = {c.cell_id: c.label for c in scenario_set.cells}
+        standing = explain.standings([s.score_ccy for s in scored])
         candidates, spec_by_id = [], {}
         for rank, s in enumerate(scored, 1):
             ev = self._evidence(trade, s, stamp)
             if s.spec is not None:
                 spec_by_id[ev.evidence_id] = s.spec
-            pos, neg = self._attribution(s)
+            pos, neg = self._attribution(s, cell_ids, v2_labels)
             candidates.append(CandidateResult(
                 structure=ev, pnl_by_cell=self._cell_pnl(trade, s), origin=s.origin, rank=rank,
                 fit_pct=fit.get(s.family), contributors=pos, detractors=neg,
+                standing=standing[rank - 1], drivers=explain.driver_roles(driver_contribs(s.scenario.score)),
             ))
-        return self._scenario_set(trade, stamp), candidates, exclusions, basis, notices, spec_by_id
+        return scenario_set, candidates, exclusions, basis, notices, spec_by_id
+
+    def scenario_lens(self, trade: ResolvedTrade) -> ScenarioLens | None:
+        """The weighting context that fired for this view, in words (no weights)."""
+        from knowledge_engine.scenario_weighter import get_context_commentary
+        from v2.engine import explain
+
+        if trade.frame is None:
+            return None
+        w = trade.frame.weighter
+        fired = w.base_fired
+        with pinned_config(self.bundle):
+            text = get_context_commentary(fired.id) if fired else explain.no_context()
+        return ScenarioLens(
+            name=explain.context_name(fired.id) if fired else explain.no_context()["name"],
+            adjusted_for=tuple(explain.context_name(o.id) for o in w.overlay_fired),
+            market_behavior=text.get("market_behavior") or None,
+            trade_guidance=text.get("trade_guidance") or None,
+            market_state=explain.market_state_sentences(trade.setup.market_state),
+            driver_meanings=explain.driver_meanings(), note=explain.lens_note(),
+        )
 
     def _vanilla_reference(self, trade: ResolvedTrade) -> _Scored | None:
         """Best-scoring vanilla from the engine's curated menu (ATMF … 10Δ)."""
         from analytics.structure_pricer import price_variants
 
         b = trade.budget
-        variants = price_variants(
-            trade.setup.market_state, "vanilla", target=trade.setup.target, is_call=trade.is_call,
-            stop_price=b.stop_price, loss_budget=b.loss_budget, linear_notional=trade.capital,
-            sizing_spec=trade.sizing_spec, smile=trade.setup.surface, warnings=[],
-            structure_constraint=trade.inputs.objectives.structure_constraint,
-        )
-        best = None
-        for v in variants:
-            if target_precision_exclusion_reason(trade, v):
+
+        def build():
+            variants = price_variants(
+                trade.setup.market_state, "vanilla", target=trade.setup.target, is_call=trade.is_call,
+                stop_price=b.stop_price, loss_budget=b.loss_budget, linear_notional=trade.capital,
+                sizing_spec=trade.sizing_spec, smile=trade.setup.surface, warnings=[],
+                structure_constraint=trade.inputs.objectives.structure_constraint,
+            )
+            return [(v, self._score(trade, "vanilla", v)) for v in variants]
+
+        best, filtered = None, False
+        for v, scenario in _cached(trade, "vanilla", build):
+            if target_precision_exclusion_reason(trade, "vanilla", v):
+                filtered = True
                 continue
-            s = self._engine_built(trade, "vanilla", v, None, "vanilla_reference", self._score(trade, "vanilla", v))
+            s = self._engine_built(trade, "vanilla", v, None, "vanilla_reference", scenario)
             if s.score_ccy is not None and (best is None or s.score_ccy > best.score_ccy):
                 best = s
-        return best
+        return best, filtered and best is None
 
     def _engine_built(self, trade, family, variant, legs_struct, origin, scenario) -> _Scored:
         from knowledge_engine.tail_policy import assign_variant_tails
@@ -489,15 +573,19 @@ class EngineFacade:
         from knowledge_engine.tail_policy import assign_variant_tails, resolved_tail_constraint, tail_exclusion_reason
 
         ms, obj, b = trade.setup.market_state, trade.inputs.objectives, trade.budget
-        selector = score_structures(ms, structure_constraint=obj.structure_constraint)
-        inputs = build_comparator_inputs(
-            ms, selector, target=trade.setup.target, is_call=trade.is_call,
-            stop_price=b.stop_price, loss_budget=b.loss_budget, linear_notional=trade.capital,
-            sizing_spec=trade.sizing_spec, smile=trade.setup.surface,
-            preferences=PMPreferences(primary_objective=obj.primary_objective,
-                                      trade_management=obj.trade_management,
-                                      structure_constraint=obj.structure_constraint),
-        )
+
+        def build():
+            selector = score_structures(ms, structure_constraint=obj.structure_constraint)
+            return selector, build_comparator_inputs(
+                ms, selector, target=trade.setup.target, is_call=trade.is_call,
+                stop_price=b.stop_price, loss_budget=b.loss_budget, linear_notional=trade.capital,
+                sizing_spec=trade.sizing_spec, smile=trade.setup.surface,
+                preferences=PMPreferences(primary_objective=obj.primary_objective,
+                                          trade_management=obj.trade_management,
+                                          structure_constraint=obj.structure_constraint),
+            )
+
+        selector, inputs = _cached(trade, "alternatives", build)
         if inputs.weights != trade.frame.weighter.weights or \
                 [s["id"] for s in inputs.scenarios] != [s["id"] for s in trade.frame.scenarios]:
             raise Unsupported("SCENARIO_MISMATCH", "Engine alternatives were not scored on the shared scenarios.")
@@ -530,7 +618,7 @@ class EngineFacade:
                 if reason:
                     why = why or ("pm_overshoot_participation", reason)
                     continue
-                reason = target_precision_exclusion_reason(trade, e.variant)
+                reason = target_precision_exclusion_reason(trade, family, e.variant)
                 if reason:
                     why = why or ("pm_target_precision", reason)
                     continue
@@ -557,7 +645,7 @@ class EngineFacade:
                 for r in rows if r["eligible"]}
 
     def _scenario_set(self, trade: ResolvedTrade, stamp: Stamp) -> ScenarioSet:
-        from knowledge_engine.scenario_scorer import CELL_COL_LABELS
+        from v2.engine import explain
 
         weights = trade.frame.weighter.weights
         cells = []
@@ -567,15 +655,16 @@ class EngineFacade:
             d = sc["derived"]
             cells.append(ScenarioCell(
                 cell_id=sc["id"], row=sc["row"], column=sc["col"],
-                label=f"{CELL_COL_LABELS.get(sc['col'], sc['col'])} · {sc['row']}",
+                label=explain.cell_label(sc["row"], sc["col"]),
                 time_fraction=min(1.0, max(0.0, sc["time_fraction"])),
                 spot=d["scenario_spot"], forward=d["scenario_fwd"],
                 vol_shocks=tuple(sc.get("vol_shifts") or ()),
             ))
+        rows, cols, sigma_note = explain.scenario_meanings({c.row for c in cells}, {c.column for c in cells})
         return ScenarioSet(
             evidence_id="sc-" + _digest(stamp.pricing_key, self.bundle.version, engine_version())[:12],
             context_id=stamp.context_id, context_version=stamp.context_version, pricing_key=stamp.pricing_key,
-            cells=tuple(cells),
+            cells=tuple(cells), row_meanings=rows, column_meanings=cols, sigma_note=sigma_note,
         )
 
     def _cell_pnl(self, trade: ResolvedTrade, s: _Scored) -> dict[str, CellPnl]:
@@ -585,13 +674,18 @@ class EngineFacade:
             out[cell.scenario_id] = CellPnl(pct=cell.pnl_pct * 100.0, amount=amount)
         return out
 
-    def _attribution(self, s: _Scored):
+    def _attribution(self, s: _Scored, cell_ids: dict[str, str] | None = None,
+                     labels: dict[str, str] | None = None):
         from agentic.scenario_comparison import public_attribution
 
         drivers = public_attribution(s.scenario)
+        cell_ids, labels = cell_ids or {}, labels or {}
 
         def shares(rows):
-            return tuple(ContributionShare(scenario=r["scenario"], signed_share=r[_SHARE])
+            def cid(r):
+                return cell_ids.get(r["scenario"])
+            return tuple(ContributionShare(scenario=labels.get(cid(r), r["scenario"]), signed_share=r[_SHARE],
+                                           cell_id=cid(r))
                          for r in rows if r[_SHARE] is not None)
         return shares(drivers["contributors"]), shares(drivers["detractors"])
 
@@ -664,10 +758,16 @@ def participates_beyond(payoff, target: float, sigma_sqrt_t: float, is_call: boo
     sign = 1.0 if is_call else -1.0
     steps = np.linspace(0.0, PARTICIPATION_REACH_SIGMA, PARTICIPATION_STEPS + 1)
     spots = target * np.exp(sign * steps * sigma_sqrt_t)
-    values = np.asarray(payoff(spots), dtype=float)
-    diffs = np.diff(values)
+    base = np.asarray(payoff(spots), dtype=float)
     eps = 1e-9
-    return bool((diffs >= -eps).all() and diffs[-1] > eps)
+
+    def rising(values) -> bool:
+        diffs = np.diff(values)
+        return bool((diffs >= -eps).all() and diffs[-1] > eps)
+
+    # Both currencies: a capped put spread pays a fixed quote-ccy amount, which "grows" in base-ccy terms only
+    # because spot fell (K1−K2)/S; a base-ccy digital is flat in base but grows in quote. Neither participates.
+    return rising(base) and rising(base * spots)
 
 
 def participation_exclusion_reason(trade: ResolvedTrade, family: str, variant) -> str | None:
@@ -695,16 +795,66 @@ def participation_exclusion_reason(trade: ResolvedTrade, family: str, variant) -
 # ------------------------------------------------------------------ target precision
 
 
-def target_precision_exclusion_reason(trade: ResolvedTrade, variant) -> str | None:
+def payoff_at_target(trade: ResolvedTrade, family: str, variant) -> float | None:
+    """Gross expiry payoff per notional at the target, premium excluded, from the payoff bridge (the same
+    one the overshoot check uses; it counts short legs). None when the bridge can't build this payoff."""
+    from analytics.payoffs import base_ccy_payoff_for_trade_rec
+
+    ms = trade.setup.market_state
+    try:
+        payoff = base_ccy_payoff_for_trade_rec(
+            family, strikes=list(variant.strikes), barrier=variant.barrier, is_call=trade.is_call,
+            entry_spot=ms.spot, wing_ratio=getattr(variant, "wing_ratio", None),
+            resolved_contract=getattr(variant, "resolved_contract", None))
+        import numpy as np
+
+        value = float(np.asarray(payoff(np.array([trade.setup.target])), dtype=float)[0])
+    except Exception:  # noqa: BLE001 — an unbuildable payoff is not evidence against the structure
+        return None
+    return value if math.isfinite(value) else None
+
+
+def target_precision_exclusion_reason(trade: ResolvedTrade, family: str, variant) -> str | None:
     """Why a construction fails the PM's 'must make money at the target' preference (None = keeps it, or the
-    preference is off). Uses the engine's own net P&L at the target at expiry, premium included — the same
-    figure the PM sees — so what is dropped always matches what is shown. Unknown P&L is kept, not guessed."""
+    preference is off). Two tests, both at the target at expiry:
+    1. the structure itself pays there (gross payoff > 0) — founder 2026-12-03: a net credit kept while the
+       options expire worthless does not count as making money at the target;
+    2. the engine's net P&L there, premium included, is positive — the figure the PM sees.
+    Either figure unknown is kept, not guessed."""
     if not trade.inputs.objectives.pay_at_target or trade.setup.target is None:
         return None
+    gross = payoff_at_target(trade, family, variant)
+    if gross is not None and gross <= 1e-9:
+        return "it pays nothing if spot finishes exactly at your target; any profit there is only premium collected"
     pnl = getattr(getattr(variant, "economics", None), "target_net_pnl_pct", None)
     if pnl is None or not math.isfinite(pnl) or pnl > 1e-9:
         return None
     return "it doesn't make money if spot finishes exactly at your target, once the premium is counted"
+
+
+_PREF_CODES = {"pm_tail_constraint": "tail", "pm_overshoot_participation": "keep paying past the target",
+               "pm_target_precision": "make money at the target", "pm_structure_constraint": "structure type"}
+
+
+def _preference_exclusions(exclusions) -> str:
+    """'1x2 spread (tail), seagull (keep paying past the target)' — families a PM preference removed."""
+    return ", ".join(f"{e.family.replace('_', ' ')} ({_PREF_CODES[e.reason_code]})"
+                     for e in exclusions if e.reason_code in _PREF_CODES)
+
+
+def _active_preferences(trade: ResolvedTrade) -> str:
+    """The PM preferences that filter structures, in plain words ('' when none is on)."""
+    obj = trade.inputs.objectives
+    out = []
+    if obj.tail_constraint and obj.tail_constraint != "none":
+        out.append("no open tail" + ("" if obj.tail_constraint == "both" else " on one side"))
+    if obj.participate_beyond_target:
+        out.append("keep paying past the target")
+    if obj.pay_at_target:
+        out.append("make money at the target")
+    if obj.structure_constraint and obj.structure_constraint != "No restriction":
+        out.append(obj.structure_constraint.lower())
+    return "; ".join(out)
 
 
 _GATE_TEXT = {
@@ -712,6 +862,7 @@ _GATE_TEXT = {
     "target_required": "Needs a target level.",
     "target_too_close": "The target is too close to spot for this family to add value.",
     "target_too_far": "The target is too far from spot for this family.",
+    "family_disabled": "Not offered by MacroTool at present.",
 }
 
 

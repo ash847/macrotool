@@ -122,6 +122,15 @@ def scenario_frame(ms: MarketState, target: float, preferences) -> ScenarioFrame
     return ScenarioFrame(trade_inputs, generate_scenarios(trade_inputs), weighter)
 
 
+# A gate this far out can never pass: the affinity file uses it to switch a family off ("_dormant", e.g. the
+# risk reversal's target_z_abs_min 999). Reported as "not offered", never as "target too close".
+_UNREACHABLE_SIGMA = 50.0
+
+
+def _switched_off(cfg: dict) -> bool:
+    return bool(cfg.get("_dormant")) or cfg.get("gates", {}).get("target_z_abs_min", 0.0) >= _UNREACHABLE_SIGMA
+
+
 def gate_failures(ms: MarketState, structure_constraint: str) -> dict[str, str]:
     """Families the selector gates out, with a public reason code (mirrors structure_scorer._passes_gates)."""
     from knowledge_engine.loader import load_affinity_scores, load_structure_profiles
@@ -135,7 +144,9 @@ def gate_failures(ms: MarketState, structure_constraint: str) -> dict[str, str]:
             continue
         gates = cfg.get("gates", {})
         reason = None
-        if structure_constraint == "Avoid capped structures" and sid != "vanilla":
+        if _switched_off(cfg):
+            reason = "family_disabled"
+        elif structure_constraint == "Avoid capped structures" and sid != "vanilla":
             reason = "pm_structure_constraint"
         elif sid in _CONSTRAINT_GATED_STRUCTURES.get(structure_constraint, set()):
             reason = "pm_structure_constraint"

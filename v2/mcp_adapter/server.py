@@ -44,6 +44,13 @@ GUIDANCE_PATH = Path(__file__).resolve().parents[1] / "public" / "guidance.md"
 PROFILES = ("full", "public")
 PROGRESS_EVERY_S = 5
 NO_PRIVATE_QUESTIONS = {"max_questions_per_round": 3, "rules": []}
+# assess_trade is on the roadmap, not in the MVP (founder, 2026-12-03). The code stays and is tested; the
+# tool is offered only when MACROTOOL_V2_ASSESSMENT=1 (and the full profile, and an Anthropic key).
+ASSESSMENT_ENV = "MACROTOOL_V2_ASSESSMENT"
+
+
+def assessment_enabled() -> bool:
+    return os.environ.get(ASSESSMENT_ENV) == "1"
 
 # Tool descriptions are public: assume anyone can read them.
 DESCRIPTIONS = {
@@ -106,7 +113,7 @@ def build_service(profile: str):
         except Exception as e:  # noqa: BLE001 — fall back, but say so
             print(f"[macrotool-v2] Supabase config unavailable ({e}); using local config", file=sys.stderr)
     model = None
-    if profile == "full" and os.environ.get("ANTHROPIC_API_KEY"):
+    if profile == "full" and assessment_enabled() and os.environ.get("ANTHROPIC_API_KEY"):
         from v2.private.assessment import AnthropicAssessmentModel
         model = AnthropicAssessmentModel()
     return MacroToolService(
@@ -116,8 +123,12 @@ def build_service(profile: str):
     )
 
 
-def build_server(service, *, profile: str = "full", owner: Owner | None = None) -> MCPServer:
-    """An MCP server over ``service``. All calls run as ``owner``."""
+def build_server(service, *, profile: str = "full", owner: Owner | None = None,
+                 assessment: bool | None = None) -> MCPServer:
+    """An MCP server over ``service``. All calls run as ``owner``. ``assess_trade`` is offered only on the full
+    profile with ``assessment`` on (default: the MACROTOOL_V2_ASSESSMENT switch, off)."""
+    if assessment is None:
+        assessment = assessment_enabled()
     if profile not in PROFILES:
         raise ValueError(f"profile must be one of {PROFILES}")
     caller = owner or default_owner()
@@ -152,7 +163,7 @@ def build_server(service, *, profile: str = "full", owner: Owner | None = None) 
                                  ctx: Context | None = None) -> CompareStructuresResult:
         return await run(service.compare_structures, request, ctx)
 
-    if profile == "full":
+    if profile == "full" and assessment:
         @server.tool(name="assess_trade", description=DESCRIPTIONS["assess_trade"])
         async def assess_trade(request: AssessTradeRequest, ctx: Context | None = None) -> AssessTradeResult:
             return await run(service.assess_trade, request, ctx)

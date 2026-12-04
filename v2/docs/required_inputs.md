@@ -2,7 +2,7 @@
 
 Things only you can supply, all doable offline. They are listed in the order they unblock work. Tick them off here, or tell the next session which are done. **Last updated: 2026-11-23.**
 
-**Building continues on placeholders through Stage 4; evaluation (Stage 5) cannot start until items 1, 2, 5, 8 and 9 are done.** Placeholder files carry a marker line; deleting it is your sign-off, and the evaluation runner refuses to start while any marker remains. Today's marked files: `v2/private/assessment/principles.md` (item 2) and `v2/private/elicitation/rules.json` (item 5).
+**Building continues on placeholders through Stage 4; evaluation (Stage 5) cannot start until items 1, 2, 5, 8 and 9 are done.** Placeholder files carry a marker line; deleting it is your sign-off, and the evaluation runner refuses to start while any marker remains. Today's marked file: `v2/private/assessment/principles.md` (item 2). `rules.json` (item 5) was signed off on 2026-12-03.
 
 ## Now: unblocks Stage 3
 
@@ -35,7 +35,7 @@ Things only you can supply, all doable offline. They are listed in the order the
 - **What:** confirm or change the vocabulary (early / steady / late / choppy / no view). Then, for each, say in words which scenarios should matter more. For example: "early → the 2-week and 25% rows matter more; late → expiry matters most; choppy → penalise structures that lose on a dip".
 - **Why:** the path question is written but off, because today nothing in the engine reacts to a path answer. Your words become scenario weighting that V2 applies, without touching the app's weights.
 
-### 5. Review the two live questions
+### 5. Review the two live questions — **done 2026-12-03** (tail, target precision and overshoot live; Kelly parked)
 - Wording, answer options and priority of `tail_side` and `kelly_distribution` in `v2/private/elicitation/rules.json`. Edit the file directly or send changes. When you're happy, delete the `"_placeholder"` line at the top of the file.
 
 ## Before Stage 4 (connecting to Claude)
@@ -47,10 +47,9 @@ Things only you can supply, all doable offline. They are listed in the order the
 - **D7:** target ranges stay "unsupported, give a point target" until there's demand.
 - **D9:** the one-paragraph trade summary Claude shows the PM to confirm. Look at an example in `04_stage2.md` and say if the tone is right.
 
-### 6a. Context mismatches (plan decision point, Stage 4)
+### 6a. Context mismatches (plan decision point, Stage 4) — DONE 2026-12-04
 - **What:** when the trade MacroTool holds and what Claude restates differ (e.g. MacroTool has target 5.60, Claude sends 5.50), what should Claude do?
-- **Proposed** (already in `v2/public/guidance.md`): show the PM each difference in one line, held value vs new value, and ask which is right. Never pick silently.
-- **Answer:** agree / change.
+- **Answer (founder, 2026-12-04): the PM's words win.** A value the PM stated in the conversation is a change, sent to MacroTool and announced in one line; otherwise MacroTool's held value wins; Claude asks only when it can't tell.
 
 ### 6b. Try V2 in Claude Desktop
 - Steps in `v2/docs/05_stage4.md`. You edit the desktop config yourself, or tell engineering to.

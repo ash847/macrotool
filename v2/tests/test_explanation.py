@@ -1,0 +1,126 @@
+"""Ranking explanation (founder, 2026-12-04).
+
+(a) where each structure stands against #1, in words, never a score;
+(b) the weighting context that fired, with its description and the market state behind it, but no weights;
+(c) which kinds of scenario hold a structure up or drag it down, in words, plus what every scenario row and
+    column means, so the host writes its own sentences;
+(d) strikes the PM names are priced and ranked with everything else.
+"""
+
+from __future__ import annotations
+
+import json
+from datetime import date
+
+import pytest
+
+from v2.contracts.common import ContextRef
+from v2.contracts.context import Owner, TargetLevel, ViewUpdate
+from v2.contracts.structures import StructureSpec
+from v2.contracts.tools import CompareStructuresRequest, PrepareAnalysisRequest
+from v2.engine import explain
+from v2.engine.config import LocalConfigProvider
+from v2.engine.market import MarketData
+from v2.service import MacroToolService
+
+ME = Owner(tenant_id="fund-a", user_id="pm-1")
+FEB = date(2027, 2, 19)
+NO_QUESTIONS = {"max_questions_per_round": 3, "rules": []}
+
+
+@pytest.fixture(scope="module")
+def market():
+    return MarketData.load()
+
+
+def _compare(market, pair="USDBRL", level=5.60, candidates=()):
+    svc = MacroToolService(market, LocalConfigProvider(), elicitation_rules=NO_QUESTIONS)
+    r = svc.prepare_analysis(PrepareAnalysisRequest(
+        view_change=ViewUpdate(pair=pair, expiry=FEB, target=TargetLevel(level=level))), ME)
+    return svc.compare_structures(CompareStructuresRequest(
+        context=ContextRef(context_id=r.context_id, version=r.context_version),
+        candidates=tuple(StructureSpec(grammar=g) for g in candidates), engine_alternatives=4), ME)
+
+
+@pytest.fixture(scope="module")
+def brl(market):
+    return _compare(market)
+
+
+def test_every_candidate_has_a_standing_in_words(brl):
+    bands = {b["word"] for b in explain.words()["standing"]["bands"]}
+    assert brl.candidates[0].standing == "Ranked first."
+    for c in brl.candidates[1:]:
+        assert c.standing in bands, c.standing
+        assert not any(ch.isdigit() for ch in c.standing.replace("#1", ""))
+
+
+def test_standing_bands():
+    assert explain.standings([100.0, 99.0, 90.0, 70.0, 10.0, None]) == [
+        "Ranked first.", "Level with #1: the difference is too small to matter.", "Close behind #1.",
+        "Clearly behind #1.", "Well behind #1.", "Could not be sized, so it is ranked last."]
+    # A negative leader still ranks first; the scale is the largest absolute score.
+    assert explain.standings([-5.0, -50.0])[1] == "Well behind #1."
+
+
+def test_drivers_are_words_for_all_four_kinds(brl):
+    roles = {b["word"] for b in explain.words()["driver_roles"]["bands"]}
+    for c in brl.candidates:
+        assert set(c.drivers) == {"time", "the move", "adverse moves", "vol"}
+        assert set(c.drivers.values()) <= roles
+
+
+def test_driver_roles_from_contributions():
+    assert explain.driver_roles({"Carry": -1.0, "Directional": 6.0, "Adverse": -2.0, "Vega": 0.1}) == {
+        "time": "drags", "the move": "main support", "adverse moves": "drags", "vol": "barely matters"}
+
+
+def test_every_row_and_column_in_the_grid_has_a_meaning(brl):
+    s = brl.scenarios
+    assert {c.row for c in s.cells} == set(s.row_meanings)
+    assert {c.column for c in s.cells} == set(s.column_meanings)
+    assert s.sigma_note
+    ids = {c.cell_id for c in s.cells}
+    for c in brl.candidates:
+        for share in (*c.contributors, *c.detractors):
+            assert share.cell_id in ids, share
+
+
+def test_the_lens_names_the_regime_and_hides_the_weights(brl):
+    lens = brl.scenario_lens
+    assert lens is not None and lens.name and lens.note
+    assert lens.market_behavior                               # always says something, even with no regime
+    assert any("arry" in s for s in lens.market_state)
+    assert set(lens.driver_meanings) == {"time", "the move", "adverse moves", "vol"}
+    dumped = brl.model_dump_json()
+    for private in ("multiplier", "normalized_weight", "score_pct", "score_ccy", "base_fired", '"weights"'):
+        assert private not in dumped, private
+    assert "_" not in lens.name                                 # a plain name, not the context id
+
+
+def test_the_lens_follows_the_market(brl, market):
+    # USDBRL long USD at 5.60: no regime matches (against meaningful, not strong, carry) → even weighting.
+    assert brl.scenario_lens.name == "Even weighting" and brl.scenario_lens.trade_guidance is None
+    # USDJPY 150: little carry → a regime with commentary from the global store.
+    jpy = _compare(market, "USDJPY", 150.0).scenario_lens
+    assert jpy.name == "Directional, little carry"
+    assert jpy.market_behavior and jpy.trade_guidance
+    assert jpy.market_state[0].startswith("Carry is small")
+
+
+def test_the_pms_own_strikes_are_priced_and_ranked_with_the_rest(market):
+    out = _compare(market, candidates=("1x2 5.45/5.60", "1x2 40d/20d"))
+    requested = [c for c in out.candidates if c.origin == "requested"]
+    assert len(requested) == 2
+    by_strikes = {c.structure.label: c for c in requested}
+    strike_legs = [l for c in requested for l in c.structure.legs if "strike" in l.read_as]
+    assert strike_legs, [l.read_as for c in requested for l in c.structure.legs]
+    assert [c.rank for c in out.candidates] == list(range(1, len(out.candidates) + 1))
+    for c in requested:
+        assert c.standing and c.drivers
+    assert len(by_strikes) == 2
+
+
+def test_the_wording_file_parses_and_has_no_placeholder():
+    w = json.loads(explain.PATH.read_text())
+    assert "_placeholder" not in w

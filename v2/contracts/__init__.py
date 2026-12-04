@@ -45,6 +45,7 @@ from v2.contracts.tools import (  # noqa: F401
     AssessTradeResult,
     CompareStructuresRequest,
     CompareStructuresResult,
+    ScenarioLens,
     PrepareAnalysisRequest,
     PrepareAnalysisResult,
     PriceStructureRequest,

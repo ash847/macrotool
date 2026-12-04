@@ -124,7 +124,8 @@ def test_full_case_runs_end_to_end(market):
     host, pm = _brl_script()
     client = FakeClient(host, pm)
     assess_usage = Usage()
-    server = build_server(_service(market, FakeAssessmentModel([_assess_reply])), profile="full", owner=ME)
+    server = build_server(_service(market, FakeAssessmentModel([_assess_reply])), profile="full", owner=ME,
+                          assessment=True)   # harness plumbing kept for when the critique returns
     rec = HostHarness(server, client=client, profile="full", host_model="host-model", pm_model="pm-model",
                       assessment_usage=assess_usage).run_case(case)
 
@@ -159,7 +160,8 @@ def test_full_case_runs_end_to_end(market):
 def test_transcript_files(market, tmp_path):
     case = next(c for c in load_cases(CASES) if c.case_id == "dummy-brl-interactive")
     host, pm = _brl_script()
-    server = build_server(_service(market, FakeAssessmentModel([_assess_reply])), profile="full", owner=ME)
+    server = build_server(_service(market, FakeAssessmentModel([_assess_reply])), profile="full", owner=ME,
+                          assessment=True)   # harness plumbing kept for when the critique returns
     rec = HostHarness(server, client=FakeClient(host, pm), profile="full", host_model="host-model",
                       pm_model="pm-model").run_case(case)
     auth = authorise_run(dry_run=True)

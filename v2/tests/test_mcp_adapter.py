@@ -64,8 +64,11 @@ def test_tools_per_profile(market):
     svc = _service(market)
     full = {t.name for t in asyncio.run(build_server(svc, profile="full", owner=ME).list_tools())}
     public = {t.name for t in asyncio.run(build_server(svc, profile="public", owner=ME).list_tools())}
-    assert full == {"prepare_analysis", "price_structure", "compare_structures", "assess_trade"}
-    assert public == full - {"assess_trade"}
+    # assess_trade is on the roadmap (founder 2026-12-03): off unless switched on
+    assert full == public == {"prepare_analysis", "price_structure", "compare_structures"}
+    on = {t.name for t in asyncio.run(build_server(svc, profile="full", owner=ME, assessment=True).list_tools())}
+    off = {t.name for t in asyncio.run(build_server(svc, profile="public", owner=ME, assessment=True).list_tools())}
+    assert on == full | {"assess_trade"} and off == public
 
 
 def test_tool_schemas_are_the_contracts(market):
@@ -104,7 +107,8 @@ def test_full_workflow_with_a_follow_up(market):
             "figures": [{"evidence_id": subject, "field": "breakevens[0]"}],
             "evidence_refs": [], "alternative_ref": None}]})
 
-    server = build_server(_service(market, model=FakeAssessmentModel([assess_reply])), profile="full", owner=ME)
+    server = build_server(_service(market, model=FakeAssessmentModel([assess_reply])), profile="full", owner=ME,
+                          assessment=True)
 
     p = call(server, "prepare_analysis", {"brief": "USDBRL to 5.60 by Feb", "view_change": BRL})
     asked = {q["question_id"] for q in p["questions"]}
@@ -180,5 +184,5 @@ def test_server_speaks_mcp_over_stdio():
                 return init, {t.name for t in tools.tools}
 
     init, names = asyncio.run(go())
-    assert "prepare_analysis" in names and "assess_trade" in names
+    assert "prepare_analysis" in names and "assess_trade" not in names   # roadmap: off by default
     assert "MacroTool is an FX options structuring service" in (init.instructions or "")

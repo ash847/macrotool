@@ -84,7 +84,8 @@ class ContextRef(Frozen):
 class ContextMismatch(Frozen):
     """The context the host restated disagrees with the context the service holds.
 
-    Returned instead of a result; the host asks the PM which is right (plan §4).
+    Returned instead of a result. The host resolves it (founder, 2026-12-04): a value the PM stated is a
+    change sent to prepare_analysis; otherwise the held value wins; it asks the PM only when it can't tell.
     """
 
     field: str = Field(description="Context field path, e.g. 'view.expiry'.")

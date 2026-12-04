@@ -244,7 +244,8 @@ def test_fixed_notional_and_dealer_quote_are_carried(svc):
     ev = r.evidence
     assert (ev.notional_basis, ev.notional.amount, ev.quoted_premium_pct, ev.label) == \
            ("fixed_by_request", 5_000_000, 0.9, "Dealer A ticket")
-    assert ev.premium.amount == pytest.approx(ev.premium_pct / 100 * 5_000_000)
+    # Both are rounded at source (premium % to 4 dp, money to whole units), so they agree to rounding.
+    assert ev.premium.amount == pytest.approx(ev.premium_pct / 100 * 5_000_000, abs=5_000_000 * 0.00005 / 100 + 1)
 
 
 def test_unsupported_structure_is_refused_not_approximated(svc):
@@ -286,7 +287,9 @@ def test_a_conversation_bound_context_stays_in_its_conversation(svc):
 def test_evidence_is_stored_per_owner(svc):
     v1 = _brl(svc)
     r = svc.price_structure(PriceStructureRequest(context=_ref(v1), structure=StructureSpec(grammar="vanilla 25d")), ME)
-    assert svc.store.get_evidence(ME, r.evidence.evidence_id) == r.evidence
+    # The store keeps full precision for the engine; the host gets the rounded copy.
+    from v2.service.rounding import rounded
+    assert rounded(svc.store.get_evidence(ME, r.evidence.evidence_id)) == r.evidence
     assert svc.store.get_evidence(Owner(tenant_id="fund-b", user_id="pm-1"), r.evidence.evidence_id) is None
 
 

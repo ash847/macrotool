@@ -56,6 +56,18 @@ class _Refused(Exception):
         self.status, self.notices, self.mismatches, self.context = status, tuple(notices), tuple(mismatches), context
 
 
+def _rounded(method):
+    """Every public result leaves at quoting precision (``service/rounding.py``)."""
+    from functools import wraps
+
+    from v2.service.rounding import rounded
+
+    @wraps(method)
+    def wrapper(self, *args, **kwargs):
+        return rounded(method(self, *args, **kwargs))
+    return wrapper
+
+
 class MacroToolService:
     def __init__(self, market: MarketData, config: ConfigProvider, store=None, *,
                  clock: Callable[[], datetime] | None = None, new_id: Callable[[str], str] | None = None,
@@ -111,7 +123,9 @@ class MacroToolService:
             if mismatches:
                 raise _Refused("needs_input", [Notice(
                     code="CONTEXT_MISMATCH", severity="warning",
-                    message="The trade as restated differs from the stored context; ask the PM which is right.")],
+                    message="The trade as restated differs from the stored context; nothing was analysed. If the PM stated "
+                            "the restated value, send it to prepare_analysis as a change and say so; otherwise "
+                            "re-run with the held value.")],
                     mismatches=_one_per_field(mismatches), context=ctx)
             return ctx.inputs, Stamp(ctx.context_id, ctx.version, ctx.pricing_key()), ctx, ctx.field_sources
         inputs = req.inputs
@@ -143,6 +157,7 @@ class MacroToolService:
 
     # -------------------------------------------------------- price_structure
 
+    @_rounded
     def price_structure(self, req: PriceStructureRequest, caller: Owner) -> PriceStructureResult:
         bundle = self.config.current()
         request_id = self._new_id("req")
@@ -172,6 +187,7 @@ class MacroToolService:
 
     # ----------------------------------------------------- compare_structures
 
+    @_rounded
     def compare_structures(self, req: CompareStructuresRequest, caller: Owner) -> CompareStructuresResult:
         bundle = self.config.current()
         request_id = self._new_id("req")
@@ -199,7 +215,7 @@ class MacroToolService:
                 versions=self._versions(bundle), assumptions=tuple(trade.assumptions),
                 notices=(*trade.notices, *notices), resolved_view=trade.resolved_view,
                 market=facade.market_evidence(trade, stamp), scenarios=scenarios,
-                candidates=tuple(candidates), exclusions=tuple(exclusions), alternatives_basis=basis,
+                scenario_lens=facade.scenario_lens(trade), candidates=tuple(candidates), exclusions=tuple(exclusions), alternatives_basis=basis,
                 **self._ctx_fields(ctx, stamp),
             )
         except _Refused as r:
@@ -210,6 +226,7 @@ class MacroToolService:
 
     # ---------------------------------------------------------- assess_trade
 
+    @_rounded
     def assess_trade(self, req: AssessTradeRequest, caller: Owner) -> AssessTradeResult:
         from v2.contracts.common import ModelUse
         from v2.contracts.context import assessment_key_for
@@ -269,6 +286,7 @@ class MacroToolService:
 
     # ------------------------------------------------------- prepare_analysis
 
+    @_rounded
     def prepare_analysis(self, req: PrepareAnalysisRequest, caller: Owner) -> PrepareAnalysisResult:
         bundle = self.config.current()
         request_id = self._new_id("req")

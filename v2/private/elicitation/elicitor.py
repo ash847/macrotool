@@ -155,6 +155,16 @@ class Elicitor:
             if rule["enabled"] and rule["issue"] not in closed_issues
             and _applies(rule["issue"], inputs, sources, trade.kelly_fallback)
         ]
+        from v2.engine.facade import shared_pricing
+
+        with shared_pricing():   # answers only filter priced constructions: price once, filter per option
+            self._test_materiality(candidates, inputs, trade)
+        calls = sum(len(c.rule["options"]) for c in candidates if c.material is not None)
+        chosen = self.selector.select(candidates, self.rules["max_questions_per_round"])
+        questions = [c.question.model_copy(update={"priority": i}) for i, c in enumerate(chosen, 1)]
+        return ElicitationRun(questions, candidates, calls)
+
+    def _test_materiality(self, candidates: list[Candidate], inputs: AnalysisInputs, trade) -> None:
         calls = 0
         for c in sorted(candidates, key=lambda c: c.rule["priority"]):
             depth = TESTED_DEPTH.get(c.rule["materiality"])
@@ -167,9 +177,6 @@ class Elicitor:
                        for o in c.rule["options"]}
             calls += needed
             c.material = len(set(c.picks.values())) > 1
-        chosen = self.selector.select(candidates, self.rules["max_questions_per_round"])
-        questions = [c.question.model_copy(update={"priority": i}) for i, c in enumerate(chosen, 1)]
-        return ElicitationRun(questions, candidates, calls)
 
     def _top_picks(self, inputs: AnalysisInputs, depth: int = 1) -> str:
         """The engine's top ``depth`` structures for these inputs (vanilla + alternatives), by label.

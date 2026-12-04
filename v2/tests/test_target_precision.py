@@ -68,3 +68,43 @@ def test_the_question_is_asked_and_a_stated_answer_closes_it(market):
     assert "q-target-precision" in {q.question_id for q in r.questions}
     _, stated, _ = _ctx(market, False, rules=None)
     assert "q-target-precision" not in {q.question_id for q in stated.questions}
+
+
+def test_a_credit_kept_while_the_options_pay_nothing_does_not_count(market):
+    # Founder 2026-12-03: "must pay there". USDBRL 1x2 30Δ/20Δ at 5.60 shows a positive target P&L, but it is
+    # only the credit collected: the options are worth nothing at 5.60 (same P&L at 5.40). It must be flagged.
+    svc, _, ref = _ctx(market, True)
+    out = svc.price_structure(PriceStructureRequest(
+        context=ref, structure=StructureSpec(grammar="1x2 30d/20d")), ME)
+    assert out.evidence.target_pnl.amount > 0
+    msgs = [n.message for n in out.notices if n.code == "CONFLICTS_WITH_TARGET_PREFERENCE"]
+    assert msgs and "only premium collected" in msgs[0]
+
+
+def test_when_preferences_leave_nothing_macrotool_says_so_plainly(market):
+    # USDBRL 5.30 sits just inside the forward (5.311): no structure pays there once premium is counted.
+    svc = MacroToolService(market, LocalConfigProvider(), elicitation_rules=NO_QUESTIONS)
+    r = svc.prepare_analysis(PrepareAnalysisRequest(
+        view_change=ViewUpdate(pair="USDBRL", expiry=FEB, target=TargetLevel(level=5.30)),
+        objectives=ObjectivesUpdate(pay_at_target=True)), ME)
+    out = svc.compare_structures(CompareStructuresRequest(
+        context=ContextRef(context_id=r.context_id, version=r.context_version), engine_alternatives=4), ME)
+    assert out.candidates == ()
+    by_code = {n.code: n.message for n in out.notices}
+    assert "make money at the target" in by_code["PREFERENCES_LEAVE_NOTHING"]
+    assert "ask the PM which one to relax" in by_code["PREFERENCES_LEAVE_NOTHING"]
+    assert "premium is counted" in by_code["NO_VANILLA_REFERENCE"]
+    assert "preferences ruled out" in by_code["NO_ALTERNATIVES"]
+
+
+def test_a_switched_off_family_is_reported_as_not_offered(market):
+    # 2026-12-03: the risk reversal is switched off in the affinity file by an unreachable gate (999σ). It was
+    # reported as "target too close to spot", which invites the PM to move the target. It is simply not offered.
+    svc = MacroToolService(market, LocalConfigProvider(), elicitation_rules=NO_QUESTIONS)
+    for level in (5.30, 5.60, 7.00):
+        r = svc.prepare_analysis(PrepareAnalysisRequest(
+            view_change=ViewUpdate(pair="USDBRL", expiry=FEB, target=TargetLevel(level=level))), ME)
+        out = svc.compare_structures(CompareStructuresRequest(
+            context=ContextRef(context_id=r.context_id, version=r.context_version), engine_alternatives=4), ME)
+        rr = [e for e in out.exclusions if e.family == "risk_reversal"]
+        assert rr and rr[0].reason_code == "family_disabled" and "Not offered" in rr[0].reason

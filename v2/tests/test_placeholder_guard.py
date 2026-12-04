@@ -27,7 +27,7 @@ def test_markers_are_found_in_markdown_and_json(tmp_path):
 def test_todays_seed_material_is_marked():
     files = dict(placeholder_files())
     assert "assessment/principles.md" in files
-    assert "elicitation/rules.json" in files
+    assert "elicitation/rules.json" not in files   # founder signed off 2026-12-03
 
 
 def test_results_carry_the_placeholder_suffix():
