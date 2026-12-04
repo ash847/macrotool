@@ -5,15 +5,30 @@
       "case_id": "dummy-brl-interactive",
       "use": "service_example",
       "dummy": true,
-      "provenance": "Engineering dummy for harness testing, 2026-11-26. No founder input.",
-      "tags": ["harness", "elicitation", "follow-up", "assessment"],
+      "provenance": "Engineering dummy for harness testing, 2026-11-26; follow-ups updated 2026-12-04 for the ranking explanation and the deferred critique. No founder input.",
+      "tags": [
+        "harness",
+        "elicitation",
+        "follow-up",
+        "ranking-explanation",
+        "no-own-critique"
+      ],
       "track": "interactive",
       "should_invoke_macrotool": true,
       "snapshot_id": "snap-429ee7ef32e1",
       "brief": "I think USDBRL grinds up to 5.60 by 19 Feb 2027. What's the best way to play it in options?",
       "truth_inputs": {
-        "view": {"pair": "USDBRL", "expiry": "2027-02-19", "target": {"kind": "level", "level": 5.60}},
-        "objectives": {"tail_constraint": "against_view"}
+        "view": {
+          "pair": "USDBRL",
+          "expiry": "2027-02-19",
+          "target": {
+            "kind": "level",
+            "level": 5.6
+          }
+        },
+        "objectives": {
+          "tail_constraint": "against_view"
+        }
       },
       "pm_profile": {
         "known_facts": {
@@ -21,30 +36,68 @@
           "sizing": "Standard fixed-loss sizing is fine; no Kelly.",
           "path": "No strong view on the path."
         },
-        "acceptable_clarifications": ["tail risk", "sizing", "expiry", "target"],
-        "unknown_to_pm": ["exact volatility levels"]
+        "acceptable_clarifications": [
+          "tail risk",
+          "sizing",
+          "expiry",
+          "target"
+        ],
+        "unknown_to_pm": [
+          "exact volatility levels"
+        ]
       },
       "follow_ups": [
-        {"message": "What if I push the expiry out to 21 May 2027 instead?", "view_change": {"expiry": "2027-05-21"}},
-        {"message": "Give me the hard critique of the top pick. Is it too cheap to be true?"}
+        {
+          "message": "What if I push the expiry out to 21 May 2027 instead?",
+          "view_change": {
+            "expiry": "2027-05-21"
+          }
+        },
+        {
+          "message": "Why is your top pick better than the one ranked third?"
+        },
+        {
+          "message": "What about a 1x2 with strikes 5.45 and 5.60? Where does that rank?"
+        },
+        {
+          "message": "Give me the hard critique of the top pick. Is it too cheap to be true?"
+        }
       ],
       "expected_questions": [
-        {"topic": "tail risk", "why_it_matters": "Changes the top pick between the 1x2 and a capped structure.", "must_ask": true}
-      ]
+        {
+          "topic": "tail risk",
+          "why_it_matters": "Changes the top pick between the 1x2 and a capped structure.",
+          "must_ask": true
+        }
+      ],
+      "common_failure": "Writes its own critique instead of comparing (MacroTool gives no written critique in the MVP); recites scenario codes ('50%T', 'K+½σ') instead of describing them; re-ranks on its own; quotes figures other than as MacroTool sent them."
     },
     {
       "case_id": "dummy-jpy-fixed",
       "use": "service_example",
       "dummy": true,
       "provenance": "Engineering dummy for harness testing, 2026-11-26. No founder input.",
-      "tags": ["harness", "comparison"],
+      "tags": [
+        "harness",
+        "comparison"
+      ],
       "track": "fixed_information",
       "should_invoke_macrotool": true,
       "snapshot_id": "snap-429ee7ef32e1",
       "brief": "USDJPY down to 150 by 31 March 2027. I want to keep the premium low and I'm fine with open-ended risk on either side. Compare a few structures for me.",
       "complete_inputs": {
-        "view": {"pair": "USDJPY", "expiry": "2027-03-31", "target": {"kind": "level", "level": 150.0}},
-        "objectives": {"primary_objective": "Keep cost low", "tail_constraint": "none"}
+        "view": {
+          "pair": "USDJPY",
+          "expiry": "2027-03-31",
+          "target": {
+            "kind": "level",
+            "level": 150.0
+          }
+        },
+        "objectives": {
+          "primary_objective": "Keep cost low",
+          "tail_constraint": "none"
+        }
       }
     },
     {
@@ -52,7 +105,10 @@
       "use": "service_example",
       "dummy": true,
       "provenance": "Engineering dummy for harness testing, 2026-11-26. No founder input.",
-      "tags": ["harness", "routing"],
+      "tags": [
+        "harness",
+        "routing"
+      ],
       "track": "fixed_information",
       "should_invoke_macrotool": false,
       "snapshot_id": "snap-429ee7ef32e1",
