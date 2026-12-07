@@ -45,12 +45,12 @@ def placeholder_files(root: Path | None = None) -> tuple[tuple[str, str], ...]:
     for path in _material_files(root):
         rel = path.relative_to(root).as_posix()
         if path.suffix == ".md":
-            m = _MD_MARKER.search(path.read_text())
+            m = _MD_MARKER.search(path.read_text(encoding="utf-8"))
             if m:
                 found.append((rel, m.group(1) or "placeholder"))
         elif path.suffix == ".json":
             try:
-                data = json.loads(path.read_text())
+                data = json.loads(path.read_text(encoding="utf-8"))
             except json.JSONDecodeError:
                 continue
             if isinstance(data, dict) and data.get("_placeholder"):

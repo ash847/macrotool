@@ -316,8 +316,8 @@ def write_record(rec: CaseRecord, auth: RunAuthorisation, out_dir: Path, meta: d
     usage = {k: asdict(v) for k, v in rec.usage.items()}
     doc = {"case_id": rec.case_id, "profile": rec.profile, "authorisation": asdict(auth), "meta": meta,
            "facts": rec.facts(), "usage": usage, "seconds": rec.seconds, "events": rec.events}
-    (out_dir / f"{rec.case_id}.json").write_text(json.dumps(doc, indent=2, default=str))
-    (out_dir / f"{rec.case_id}.md").write_text(render_markdown(rec, auth, meta, prices))
+    (out_dir / f"{rec.case_id}.json").write_text(json.dumps(doc, indent=2, default=str), encoding="utf-8")
+    (out_dir / f"{rec.case_id}.md").write_text(render_markdown(rec, auth, meta, prices), encoding="utf-8")
 
 
 def render_markdown(rec: CaseRecord, auth: RunAuthorisation, meta: dict, prices: dict | None) -> str:
@@ -354,7 +354,7 @@ def render_markdown(rec: CaseRecord, auth: RunAuthorisation, meta: dict, prices:
 
 
 def load_cases(path: Path) -> list[Case]:
-    data = json.loads(path.read_text())
+    data = json.loads(path.read_text(encoding="utf-8"))
     return [Case.model_validate(c) for c in data["cases"]]
 
 
@@ -398,7 +398,7 @@ def main(argv=None) -> int:
     from v2.mcp_adapter.server import build_server, build_service, load_secrets
 
     load_secrets(args.secrets)
-    prices = json.loads(args.prices.read_text()) if args.prices else None
+    prices = json.loads(args.prices.read_text(encoding="utf-8")) if args.prices else None
     run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + f"-{args.profile}" + ("-dry" if args.dry_run else "")
     out_dir = RUNS_DIR / run_id
     client = anthropic.Anthropic()

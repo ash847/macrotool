@@ -99,7 +99,7 @@ class Assessor:
         self.model = model
         self.model_call_limit = model_call_limit
         self.engine_call_limit = engine_call_limit
-        self.principles = principles if principles is not None else strip_placeholder_marker(PRINCIPLES_PATH.read_text())
+        self.principles = principles if principles is not None else strip_placeholder_marker(PRINCIPLES_PATH.read_text(encoding="utf-8"))
 
     def system_prompt(self) -> str:
         return SYSTEM_RULES.replace("{max_points}", str(MAX_POINTS)).replace("{principles}", self.principles)

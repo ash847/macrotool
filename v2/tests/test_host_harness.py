@@ -112,10 +112,14 @@ def _brl_script():
         lambda m: _tool("prepare_analysis", {"context": state["ref"], "view_change": {"expiry": "2027-05-21"}}),
         lambda m: _tool("compare_structures", {"context": remember(m), "engine_alternatives": 3}),
         lambda m: _text("May version compared."),
+        lambda m: _text("The top pick holds up when spot does nothing; the third needs the move."),
+        lambda m: _tool("compare_structures", {"context": state["ref"], "engine_alternatives": 3, "candidates": [
+            {"grammar": "1x2 5.45/5.60"}]}),
+        lambda m: _text("Your 1x2 is ranked against the rest."),
         lambda m: _tool("assess_trade", {"context": state["ref"]}),
         lambda m: _text("Critique: it starts losing above the breakeven."),
     ]
-    pm = ["Not if it falls; upside is fine.", DONE, DONE, DONE]
+    pm = ["Not if it falls; upside is fine.", DONE, DONE, DONE, DONE, DONE]
     return host, pm
 
 
@@ -132,11 +136,11 @@ def test_full_case_runs_end_to_end(market):
     f = rec.facts()
     assert f["stopped"] is None and f["tool_errors"] == 0, rec.events
     assert f["tool_sequence"] == ["prepare_analysis", "prepare_analysis", "compare_structures",
-                                  "prepare_analysis", "compare_structures", "assess_trade"]
+                                  "prepare_analysis", "compare_structures", "compare_structures", "assess_trade"]
     assert "q-tail-side" in f["questions_returned"] and f["answers_sent"]
     assert f["compared"] and f["assessed"] and f["follow_up_sent"]
     assert not {"failed", "unsupported"} & set(f["statuses"]), f["statuses"]
-    assert rec.usage["host"].calls == 10 and rec.usage["pm"].calls == 4
+    assert rec.usage["host"].calls == 13 and rec.usage["pm"].calls == 6
 
     host_call = next(c for c in client.calls if c["model"] == "host-model")
     assert {t["name"] for t in host_call["tools"]} == {"prepare_analysis", "price_structure",
@@ -150,7 +154,7 @@ def test_full_case_runs_end_to_end(market):
     assert not any("cache_control" in json.dumps(e) for e in rec.events)
     # The scripted follow-ups reached the host verbatim, in order.
     pm_lines = [e["text"] for e in rec.events if e["role"] == "pm"]
-    assert pm_lines[0] == case.brief and case.follow_ups[0].message in pm_lines and case.follow_ups[1].message in pm_lines
+    assert pm_lines[0] == case.brief and all(f.message in pm_lines for f in case.follow_ups)
     # The PM simulator saw the conversation and its profile, never the case's expected answers.
     pm_call = next(c for c in client.calls if c["model"] == "pm-model")
     assert "open-ended loss if USDBRL falls" in pm_call["system"]
@@ -167,11 +171,11 @@ def test_transcript_files(market, tmp_path):
     auth = authorise_run(dry_run=True)
     meta = {"host_model": "host-model", "pm_model": "pm-model", "assessment_model": "fake", "run_id": "t"}
     write_record(rec, auth, tmp_path, meta, prices={"host-model": {"input": 1.0, "output": 2.0}})
-    doc = json.loads((tmp_path / f"{case.case_id}.json").read_text())
+    doc = json.loads((tmp_path / f"{case.case_id}.json").read_text(encoding="utf-8"))
     assert doc["authorisation"]["kind"] == "dry_run" and doc["facts"]["assessed"]
-    md = (tmp_path / f"{case.case_id}.md").read_text()
+    md = (tmp_path / f"{case.case_id}.md").read_text(encoding="utf-8")
     assert DRY_RUN_LABEL in md and "🔧 `compare_structures` → **complete**" in md
-    assert "| host | 10 | 1000 | 500 |" in md and "0.0020" in md   # 1000·1 + 500·2 per MTok
+    assert "| host | 13 | 1300 | 650 |" in md and "0.0026" in md   # 1300·1 + 650·2 per MTok
 
 
 def test_a_looping_host_is_stopped(market):

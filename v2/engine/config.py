@@ -108,7 +108,7 @@ def resolve_bundle(fetch: Fetch) -> ConfigBundle:
             data, label = fetch(key)
         except Exception:
             data, label = None, "error"
-        with open(_DEFAULTS_DIR / f"{key}.json") as f:
+        with open(_DEFAULTS_DIR / f"{key}.json", encoding="utf-8") as f:
             local = json.load(f)
         if key == AFFINITY_KEY:
             remote[key] = _merge_affinity(local, data) if data else local
@@ -225,11 +225,11 @@ class BundleStore:
     def save(self, bundle: ConfigBundle) -> str:
         path = self._dir / f"{bundle.version}.json"
         if not path.exists():
-            path.write_text(bundle.to_json())
+            path.write_text(bundle.to_json(), encoding="utf-8")
         return bundle.version
 
     def load(self, version: str) -> ConfigBundle:
-        bundle = ConfigBundle.from_json((self._dir / f"{version}.json").read_text())
+        bundle = ConfigBundle.from_json((self._dir / f"{version}.json").read_text(encoding="utf-8"))
         if bundle.version != version:
             raise ValueError(f"stored bundle {version} does not hash to its own version")
         return bundle

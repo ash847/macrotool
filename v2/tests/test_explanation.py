@@ -122,5 +122,5 @@ def test_the_pms_own_strikes_are_priced_and_ranked_with_the_rest(market):
 
 
 def test_the_wording_file_parses_and_has_no_placeholder():
-    w = json.loads(explain.PATH.read_text())
+    w = json.loads(explain.PATH.read_text(encoding="utf-8"))
     assert "_placeholder" not in w

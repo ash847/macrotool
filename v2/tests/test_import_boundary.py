@@ -36,7 +36,7 @@ KNOWN_ENGINE_TO_APP = {
 
 def _imports(path: Path):
     """Every absolute import in the file, including lazy ones inside functions."""
-    tree = ast.parse(path.read_text(), filename=str(path))
+    tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
     for node in ast.walk(tree):
         if isinstance(node, ast.Import):
             for alias in node.names:

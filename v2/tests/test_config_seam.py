@@ -108,9 +108,9 @@ def test_bundle_store_detects_a_tampered_file(tmp_path, local):
     store = BundleStore(tmp_path)
     version = store.save(local)
     path = tmp_path / f"{version}.json"
-    raw = json.loads(path.read_text())
+    raw = json.loads(path.read_text(encoding="utf-8"))
     raw["remote"]["affinity_scores"]["tampered"] = True
-    path.write_text(json.dumps(raw))
+    path.write_text(json.dumps(raw), encoding="utf-8")
     with pytest.raises(ValueError):
         store.load(version)
 

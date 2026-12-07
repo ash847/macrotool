@@ -16,11 +16,11 @@ NOT_RUNNERS = {"__init__.py", "guard.py", "case_schema.py"}
 
 def test_markers_are_found_in_markdown_and_json(tmp_path):
     (tmp_path / "cases").mkdir()
-    (tmp_path / "cases" / "c1.md").write_text("# Case\n<!-- MACROTOOL-PLACEHOLDER: dummy for plumbing -->\nbody\n")
-    (tmp_path / "cases" / "c2.md").write_text("# Real case\nMentions `MACROTOOL-PLACEHOLDER:` inline, which is not a marker.\n")
-    (tmp_path / "rules.json").write_text('{"_placeholder": "awaiting review", "rules": []}')
-    (tmp_path / "other.json").write_text('{"rules": []}')
-    (tmp_path / "broken.json").write_text("{not json")
+    (tmp_path / "cases" / "c1.md").write_text("# Case\n<!-- MACROTOOL-PLACEHOLDER: dummy for plumbing -->\nbody\n", encoding="utf-8")
+    (tmp_path / "cases" / "c2.md").write_text("# Real case\nMentions `MACROTOOL-PLACEHOLDER:` inline, which is not a marker.\n", encoding="utf-8")
+    (tmp_path / "rules.json").write_text('{"_placeholder": "awaiting review", "rules": []}', encoding="utf-8")
+    (tmp_path / "other.json").write_text('{"rules": []}', encoding="utf-8")
+    (tmp_path / "broken.json").write_text("{not json", encoding="utf-8")
     assert placeholder_files(tmp_path) == (("cases/c1.md", "dummy for plumbing"), ("rules.json", "awaiting review"))
 
 
@@ -67,7 +67,7 @@ def test_every_eval_runner_goes_through_the_guard():
     for path in EVAL_DIR.glob("*.py"):
         if path.name in NOT_RUNNERS:
             continue
-        tree = ast.parse(path.read_text())
+        tree = ast.parse(path.read_text(encoding="utf-8"))
         calls = {n.func.id if isinstance(n.func, ast.Name) else getattr(n.func, "attr", None)
                  for n in ast.walk(tree) if isinstance(n, ast.Call)}
         assert "authorise_run" in calls, f"{path.name} must start with v2.eval.guard.authorise_run()"

@@ -86,7 +86,7 @@ def load_secrets(path: str | None) -> None:
     if not p.is_file():
         print(f"[macrotool-v2] secrets file not found: {p}", file=sys.stderr)
         return
-    for k, v in tomllib.loads(p.read_text()).items():
+    for k, v in tomllib.loads(p.read_text(encoding="utf-8")).items():
         if isinstance(v, str):
             os.environ.setdefault(k, v)
 
@@ -132,7 +132,7 @@ def build_server(service, *, profile: str = "full", owner: Owner | None = None,
     if profile not in PROFILES:
         raise ValueError(f"profile must be one of {PROFILES}")
     caller = owner or default_owner()
-    server = MCPServer("macrotool-v2", instructions=GUIDANCE_PATH.read_text())
+    server = MCPServer("macrotool-v2", instructions=GUIDANCE_PATH.read_text(encoding="utf-8"))
     lock = asyncio.Lock()  # one engine call at a time (the engine's config pinning is process-wide)
 
     async def run(method, request, ctx: Context | None):

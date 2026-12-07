@@ -172,10 +172,10 @@ def test_principles_never_reach_the_host(market):
     svc, model = _svc(market, [_breakeven_point])
     r = svc.assess_trade(AssessTradeRequest(context=_ctx(svc), subject_structure=StructureSpec(grammar="1x2 25d/10d")), ME)
     from v2.private import strip_placeholder_marker
-    assert strip_placeholder_marker(PRINCIPLES_PATH.read_text())[:200] in model.calls[0]["system"]  # the model sees them
+    assert strip_placeholder_marker(PRINCIPLES_PATH.read_text(encoding="utf-8"))[:200] in model.calls[0]["system"]  # the model sees them
     assert "MACROTOOL-PLACEHOLDER" not in model.calls[0]["system"]
     text = r.model_dump_json()
-    for line in PRINCIPLES_PATH.read_text().splitlines():
+    for line in PRINCIPLES_PATH.read_text(encoding="utf-8").splitlines():
         if len(line) > 40:
             assert line not in text
 

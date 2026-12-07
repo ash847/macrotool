@@ -23,7 +23,7 @@ PATH = Path(__file__).with_name("explanation.json")
 
 @lru_cache(maxsize=1)
 def words() -> dict:
-    with open(PATH) as f:
+    with open(PATH, encoding="utf-8") as f:
         return json.load(f)
 
 

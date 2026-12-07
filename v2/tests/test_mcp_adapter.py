@@ -152,9 +152,9 @@ def test_a_malformed_request_is_an_error_not_a_crash(market):
 
 
 def test_public_text_carries_no_private_material():
-    public = GUIDANCE_PATH.read_text() + "\n".join(DESCRIPTIONS.values())
-    principles = [ln.strip() for ln in PRINCIPLES_PATH.read_text().splitlines() if len(ln.strip()) > 30]
-    rules = json.loads(RULES_PATH.read_text())
+    public = GUIDANCE_PATH.read_text(encoding="utf-8") + "\n".join(DESCRIPTIONS.values())
+    principles = [ln.strip() for ln in PRINCIPLES_PATH.read_text(encoding="utf-8").splitlines() if len(ln.strip()) > 30]
+    rules = json.loads(RULES_PATH.read_text(encoding="utf-8"))
     texts = [r.get(k) for r in rules["rules"] for k in ("question", "reason", "source") if isinstance(r.get(k), str)]
     for item in principles + [t for t in texts if len(t) > 30]:
         assert item not in public, item
