@@ -64,9 +64,12 @@
   ],
 
   "european_digital": [
-    {"label": "~30% prem", "target_prem_pct": 0.30, "can_lose_beyond_premium": false},
-    {"label": "~20% prem", "target_prem_pct": 0.20, "can_lose_beyond_premium": false},
-    {"label": "~10% prem", "target_prem_pct": 0.10, "can_lose_beyond_premium": false}
+    {"label": "~30% prem", "target_prem_pct": 0.3, "can_lose_beyond_premium": false},
+    {"label": "~25% prem", "target_prem_pct": 0.25, "can_lose_beyond_premium": false},
+    {"label": "~20% prem", "target_prem_pct": 0.2, "can_lose_beyond_premium": false},
+    {"label": "~15% prem", "target_prem_pct": 0.15, "can_lose_beyond_premium": false},
+    {"label": "~10% prem", "target_prem_pct": 0.1, "can_lose_beyond_premium": false},
+    {"label": "~5% prem", "target_prem_pct": 0.05, "can_lose_beyond_premium": false}
   ],
 
   "european_digital_rko": [

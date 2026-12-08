@@ -968,6 +968,18 @@ def _digital(
         return aon / spot
 
     for v in variants:
+        if "strike" in v:
+            # A strike the PM named: price it as given (no solve).
+            K = float(v["strike"])
+            try:
+                prem_pct = premium_usd(K)
+            except SmileArbitrageError as e:
+                if warnings is not None:
+                    warnings.append(f"variant '{v['label']}' not priced — {e}")
+                continue
+            result.append(_digital_variant(v["label"], K, prem_pct, target, is_call))
+            continue
+
         tgt_pct = v["target_prem_pct"]  # target premium, base-ccy fraction of notional
 
         # Bisect for K so the base-ccy premium ≈ tgt_pct. Bracket symmetrically
@@ -990,30 +1002,29 @@ def _digital(
                 warnings.append(f"variant '{v['label']}' not priced — {e}")
             continue
 
-        payoff_pct, rr = None, None
-        if target is not None:
-            itm = (target > K) if is_call else (target < K)
-            if itm:
-                # Fixed base-ccy payout → payoff at target is exactly 100%.
-                payoff_pct = 1.0
-                rr = net_rr_at_target(payoff_pct, prem_pct)
-            else:
-                payoff_pct = 0.0
-                rr = net_rr_at_target(payoff_pct, prem_pct)
-
-        result.append(PricedVariant(
-            variant_label=v["label"],
-            strikes=[K],
-            barrier=None,
-            net_premium_pct=prem_pct,
-            breakeven=None,
-            payoff_at_target_pct=payoff_pct,
-            rr_at_target=rr,
-            max_loss_pct=prem_pct,
-            wing_ratio=None,
-            is_zero_cost=False,
-        ))
+        result.append(_digital_variant(v["label"], K, prem_pct, target, is_call))
     return result
+
+
+def _digital_variant(label, K, prem_pct, target, is_call) -> PricedVariant:
+    payoff_pct, rr = None, None
+    if target is not None:
+        itm = (target > K) if is_call else (target < K)
+        # Fixed base-ccy payout → payoff at target is exactly 100% in the money, else 0.
+        payoff_pct = 1.0 if itm else 0.0
+        rr = net_rr_at_target(payoff_pct, prem_pct)
+    return PricedVariant(
+        variant_label=label,
+        strikes=[K],
+        barrier=None,
+        net_premium_pct=prem_pct,
+        breakeven=None,
+        payoff_at_target_pct=payoff_pct,
+        rr_at_target=rr,
+        max_loss_pct=prem_pct,
+        wing_ratio=None,
+        is_zero_cost=False,
+    )
 
 
 # ---------------------------------------------------------------------------

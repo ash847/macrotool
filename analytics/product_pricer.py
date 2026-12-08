@@ -171,7 +171,9 @@ def _build_structure(family: str, variant: dict, is_call: bool) -> Structure | N
 
     if family == "european_digital":
         # Binary, base-ccy cash-or-nothing; strike solved for the target premium.
-        legs = (Leg(Instrument.DIGITAL, right, +1.0, Anchor(AnchorKind.PREMIUM, variant["target_prem_pct"])),)
+        anchor = (Anchor(AnchorKind.STRIKE, variant["strike"]) if "strike" in variant
+                  else Anchor(AnchorKind.PREMIUM, variant["target_prem_pct"]))
+        legs = (Leg(Instrument.DIGITAL, right, +1.0, anchor),)
         return Structure(family, legs, label)
 
     if family == "european_rko":
@@ -226,7 +228,8 @@ def _wrapped_variant_dict(structure: Structure) -> dict:
     """Reconstruct the legacy variant dict for a wrapped (binary/barrier) family."""
     legs = structure.legs
     if structure.family == "european_digital":
-        return {"label": structure.label, "target_prem_pct": legs[0].anchor.value}
+        key = "strike" if legs[0].anchor.kind == AnchorKind.STRIKE else "target_prem_pct"
+        return {"label": structure.label, key: legs[0].anchor.value}
     if structure.family == "european_rko":
         def entry(anchor, delta_key, strike_key):
             return {strike_key if anchor.kind == AnchorKind.STRIKE else delta_key:

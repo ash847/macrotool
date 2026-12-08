@@ -7,9 +7,9 @@ arity and a construction policy:
   - "free"     arbitrary delta legs accepted (strictly more flexible than the
                curated structure_variants.json menu — the pricer handles any
                delta pair / triple).
-  - "curated"  only a premium=N% leg accepted (the digital bisects on premium and
-               carries the smile-arb guard; arbitrary strikes/barriers are not
-               exposed to the LLM).
+  - "curated"  a premium=N% leg (the digital bisects on premium) or an absolute
+               strike the PM names; both carry the smile-arb guard. Deltas and
+               barriers are not accepted.
   - "disabled" mirrors enabled:false in structure_profiles.json → always rejected.
 
 Phase 1 is pure: this module has no dependency on analytics / conversation / any

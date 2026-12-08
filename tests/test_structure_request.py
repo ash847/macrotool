@@ -70,6 +70,10 @@ def test_digital():
     assert _dict_no_label("digital 10%") == {"target_prem_pct": 0.10}
 
 
+def test_digital_at_a_named_strike():
+    assert _dict_no_label("digital 1.1950") == {"strike": 1.195}
+
+
 # ---------------------------------------------------------------------------
 # 2. Delta normalization
 # ---------------------------------------------------------------------------
@@ -249,7 +253,7 @@ _PARITY = {
                    "1x1 40Δ/20Δ", "1x1 30Δ/10Δ", "1x1 20Δ/10Δ"],
     "1x1.5_spread": ["1x1.5 ATMF/25Δ", "1x1.5 25Δ/10Δ", "1x1.5 25Δ/15Δ",
                      "1x1.5 40Δ/20Δ", "1x1.5 30Δ/10Δ", "1x1.5 20Δ/10Δ"],
-    "european_digital": ["digital 30%", "digital 20%", "digital 10%"],
+    "european_digital": ["digital 30%", "digital 25%", "digital 20%", "digital 15%", "digital 10%", "digital 5%"],
     "european_rko": ["erko ATMF/25Δ", "erko 25Δ/10Δ", "erko 25Δ/15Δ",
                      "erko 40Δ/20Δ", "erko 30Δ/10Δ", "erko 20Δ/10Δ"],
     "seagull": ["seagull ATMF/25Δ/25Δ", "seagull 25Δ/10Δ/25Δ", "seagull 25Δ/15Δ/25Δ"],

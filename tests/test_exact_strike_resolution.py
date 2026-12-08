@@ -97,7 +97,7 @@ def test_steep_smile_lookup_converges_even_when_iteration_budget_is_exhausted(de
 
 
 @pytest.mark.parametrize("is_call", [True, False])
-@pytest.mark.parametrize("family,count", [("european_rko", 6), ("european_digital", 3)])
+@pytest.mark.parametrize("family,count", [("european_rko", 6), ("european_digital", 6)])
 def test_steep_smile_rejects_negative_packages_instead_of_clipping_them(family, count, is_call):
     from analytics.market_state import compute_market_state
     surface = _steep_surface()

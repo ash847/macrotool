@@ -14,7 +14,7 @@ family plus its slots, each slot a named role with an anchor:
     ratio_spread       long, short            + short_ratio (any 1xN, N > 1, e.g. 1x3)
     seagull            long, short, wing      (wing ratio solved)
     european_rko       strike, barrier
-    european_digital   strike                 (premium anchor only)
+    european_digital   strike                 (premium anchor: strike solved; or a strike anchor)
 
 The service validates family, roles and anchor kinds against the engine's single
 family registry and returns ``read_as`` per slot so the host can confirm. It is a

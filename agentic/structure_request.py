@@ -5,7 +5,7 @@ LLM is allowed to say about a structure passes through here and is either resolv
 to a known variant shape or rejected with a structured reason.
 
 The LLM names a trade the way a PM says it ("34Δ vs 25Δ 1x1.5", "1x1 5.00 / 4.80",
-"digital 10%"). **A bare number is an absolute strike; a delta must be marked**
+"digital 10%", "digital 1.1950"). **A bare number is an absolute strike; a delta must be marked**
 (``25Δ``, ``25d``, ``25 delta``) — reading a strike as a delta silently prices a
 different trade, so the unmarked reading is the literal one. ``describe_leg_inputs``
 states the reading back. Explicit PM-requested 1xR ratios are retained. The LLM
@@ -238,6 +238,9 @@ def _to_variant_dict(req: StructureRequest) -> dict:
         }
 
     if family == "european_digital":
+        # A premium (strike solved for it) or a strike the PM names (priced as given).
+        if legs[0].kind == "strike":
+            return {"label": label, "strike": legs[0].value}
         return {"label": label, "target_prem_pct": _require_premium(legs[0], family)}
 
     # Disabled families never reach here (rejected in parse).
@@ -393,7 +396,7 @@ def _require_premium(leg: LegRef, family: str) -> float:
     if leg.kind != "premium":
         raise StructureRequestError(
             BAD_LEG_KIND_FOR_FAMILY,
-            f"family '{family}' is curated — only a premium=N% leg is allowed, got {leg.kind}",
+            f"family '{family}' takes a premium (e.g. 10%) or a strike, got {leg.kind}",
         )
     return leg.value
 

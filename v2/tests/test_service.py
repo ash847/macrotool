@@ -349,3 +349,27 @@ def test_a_capped_vanilla_is_flagged_with_its_equal_risk_rank(svc):
         assert c.worst_loss_vs_budget_pct < 95 and f"rank #{c.equal_risk_rank}" in c.sizing_flag
     assert sorted(c.equal_risk_rank for c in r.candidates) == list(range(1, len(r.candidates) + 1))
     assert "equal_risk_rank" in r.definitions
+
+
+def test_a_digital_can_be_priced_at_a_strike_the_pm_names(svc):
+    from v2.contracts.structures import SlotSpec, StrikeAnchor
+
+    v1 = _brl(svc)
+    for spec in (StructureSpec(grammar="digital 5.70"),
+                 StructureSpec(family="european_digital", slots=(SlotSpec(role="strike", anchor=StrikeAnchor(level=5.70)),))):
+        r = svc.price_structure(PriceStructureRequest(context=_ref(v1), structure=spec), ME)
+        assert r.status == "complete", r.notices
+        leg = r.evidence.legs[0]
+        assert (leg.option_type, leg.strike) == ("digital_call", 5.70)
+        assert "5.7 read as a strike" in leg.read_as
+        assert r.evidence.family_name == "Digital" and r.evidence.payoff_at_target_pct == 0.0
+
+
+def test_the_digital_menu_offers_six_premiums(svc):
+    v1 = _brl(svc)
+    r = svc.compare_structures(CompareStructuresRequest(
+        context=_ref(v1), include_vanilla=False, engine_alternatives=10, per_family=5,
+        families=("european_digital",)), ME)
+    labels = {c.structure.label for c in r.candidates}
+    assert labels and labels <= {f"Digital ~{n}% prem" for n in (5, 10, 15, 20, 25, 30)}
+    assert len(labels) == 5

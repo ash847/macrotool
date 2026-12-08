@@ -418,12 +418,12 @@ class TestDigital:
         r_d_ = r_f_ + log(fwd / spot) / T_          # CIP-consistent (huge TRY carry)
         ms = compute_market_state(spot, fwd, vol, T_, r_d_, r_f_, target=tgt, direction="base_lower")
         pvs = price_variants(ms, "european_digital", target=tgt, is_call=False)
-        assert len(pvs) == 3
+        assert len(pvs) == 6
         premia = [pv.net_premium_pct for pv in pvs]
         strikes = [pv.strikes[0] for pv in pvs]
         # each variant hits its premium target — not all railed to one boundary
-        assert premia == pytest.approx([0.30, 0.20, 0.10], abs=1e-4)
-        assert len({round(k, 4) for k in strikes}) == 3
+        assert premia == pytest.approx([0.30, 0.25, 0.20, 0.15, 0.10, 0.05], abs=1e-4)
+        assert len({round(k, 4) for k in strikes}) == 6
         # the rich (30%) put strike is above spot but below the forward
         assert spot < strikes[0] < fwd
 
@@ -436,9 +436,9 @@ class TestDigital:
         r_d_ = r_f_ + log(fwd / spot) / T_          # fwd < spot → r_d < r_f
         ms = compute_market_state(spot, fwd, vol, T_, r_d_, r_f_, target=tgt, direction="base_higher")
         pvs = price_variants(ms, "european_digital", target=tgt, is_call=True)
-        assert len(pvs) == 3
-        assert [pv.net_premium_pct for pv in pvs] == pytest.approx([0.30, 0.20, 0.10], abs=1e-4)
-        assert len({round(pv.strikes[0], 4) for pv in pvs}) == 3
+        assert len(pvs) == 6
+        assert [pv.net_premium_pct for pv in pvs] == pytest.approx([0.30, 0.25, 0.20, 0.15, 0.10, 0.05], abs=1e-4)
+        assert len({round(pv.strikes[0], 4) for pv in pvs}) == 6
 
 
 # ---------------------------------------------------------------------------

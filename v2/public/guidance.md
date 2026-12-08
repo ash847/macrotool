@@ -42,6 +42,7 @@ CONVENTIONS
 - Direction is always about the base currency (the first in the pair): base_higher means the base strengthens. Do not infer direction from a target level yourself; MacroTool resolves it against spot and the forward and tells you.
 - A target is a level; a percentage move is measured from spot unless the PM says otherwise.
 - In structures, deltas are marked (25d, 25Δ); a bare number is a strike. Copy the PM's numbers and ratios exactly.
+- A digital is asked for by premium ("digital 10%": the strike is solved so the premium is 10% of the payout) or by strike ("digital 1.1950").
 - The forward is a pricing reference, not a forecast. Target distance (in σ, from spot) is not a probability.
 - A loss budget is a sizing amount, not a guaranteed maximum loss. Report a maximum loss only when MacroTool returns one as contractual.
 - Kelly sizing needs the PM's own distribution for that trade. Without one, MacroTool sizes to a fixed loss and says so; relay that.

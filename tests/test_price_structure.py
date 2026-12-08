@@ -70,6 +70,21 @@ def test_digital_prices_near_target_premium():
     assert res_itm.variant.payoff_at_target_pct == 1.0
 
 
+def test_digital_at_a_named_strike_prices_that_strike():
+    # Solve a 10% digital, then ask for its strike by name: same strike, same premium.
+    solved = price_structure("digital 10%", _ms(), is_call=True, target=36.0)
+    k = round(solved.variant.strikes[0], 4)
+    named = price_structure(f"digital {k}", _ms(), is_call=True, target=36.0)
+    assert isinstance(named, PricedStructure)
+    assert named.variant.strikes == [k]
+    assert abs(named.variant.net_premium_pct - solved.variant.net_premium_pct) < 1e-3
+    assert named.variant.payoff_at_target_pct == 0.0          # strike beyond the 36 target
+    # A strike short of the target pays the full base-ccy amount at the target.
+    near = price_structure("digital 35.5", _ms(), is_call=True, target=36.0)
+    assert near.variant.strikes == [35.5] and near.variant.payoff_at_target_pct == 1.0
+    assert near.variant.net_premium_pct > named.variant.net_premium_pct
+
+
 def test_loss_budget_populates_ccy_fields():
     res = price_structure("vanilla 25Δ", _ms(), is_call=True, target=36.0, loss_budget=10.0)
     assert isinstance(res, PricedStructure)
