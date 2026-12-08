@@ -139,3 +139,25 @@ def test_definitions_cover_the_terms_feedback_asked_about():
     assert "tail_constraint" not in explain.definitions(["tails"], "none")
 
 
+
+
+def test_equal_risk_rank_and_sizing_flags():
+    from v2.engine import explain
+
+    rows = [  # in rank order; budget 100
+        dict(score_pct=0.010, worst_pct=-0.010, notional=10_000, capped=False, budget=100),  # 1.0 per unit, at budget
+        dict(score_pct=0.004, worst_pct=-0.002, notional=25_000, capped=True, budget=100),   # 2.0, capped at 50%
+        dict(score_pct=0.003, worst_pct=-0.006, notional=50_000, capped=False, budget=100),  # 0.5, 300% of budget
+        dict(score_pct=0.002, worst_pct=0.001, notional=1_000, capped=False, budget=100),    # never loses
+        dict(score_pct=None, worst_pct=None, notional=None, capped=False, budget=100),       # unsized
+        dict(score_pct=0.001, worst_pct=-0.0099, notional=10_000, capped=True, budget=100),  # capped at 99%: no flag
+    ]
+    out = explain.equal_risk(rows)
+    assert [o["equal_risk_rank"] for o in out] == [3, 2, 4, 1, None, 5]
+    assert [o["worst_loss_vs_budget_pct"] for o in out] == [100, 50, 300, 0, None, 99]
+    assert out[0]["sizing_flag"] is None and out[5]["sizing_flag"] is None
+    assert out[1]["sizing_flag"].startswith("Capped at 10× capital") and "50%" in out[1]["sizing_flag"] \
+        and "#2" in out[1]["sizing_flag"]
+    assert out[2]["sizing_flag"].startswith("Its worst scenario loss is 300%")
+    # Not fixed-loss sized: ranks still given, no flag.
+    assert all(o["sizing_flag"] is None for o in explain.equal_risk([{**r, "budget": None} for r in rows]))

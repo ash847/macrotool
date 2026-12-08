@@ -131,3 +131,38 @@ def named(family: str, label: str) -> str:
         if label == prefix or label.startswith(prefix + " "):
             return family_name(family) + label[len(prefix):]
     return label
+
+
+def equal_risk(rows) -> list[dict]:
+    """Equal-risk rank and sizing flag per candidate, in rank order.
+
+    ``rows``: dicts with score_pct, worst_pct (most negative cell P&L per unit notional), notional,
+    capped (bool) and budget (loss budget in money, or None when not fixed-loss sized). Unsized
+    candidates (no score or notional) get no equal-risk rank.
+    """
+    w = words()["equal_risk"]
+    eff = []
+    for i, r in enumerate(rows):
+        if r["score_pct"] is None or r["notional"] is None or r["worst_pct"] is None:
+            eff.append(None)
+        elif r["worst_pct"] >= 0:
+            eff.append(float("inf"))                    # loses in no scenario
+        else:
+            eff.append(r["score_pct"] / -r["worst_pct"])
+    order = sorted((i for i, e in enumerate(eff) if e is not None), key=lambda i: (-eff[i], i))
+    rank = {i: n for n, i in enumerate(order, 1)}
+    out = []
+    for i, r in enumerate(rows):
+        share = flag = None
+        if r["budget"] and r["notional"] is not None and r["worst_pct"] is not None:
+            share = round(100.0 * max(0.0, -r["worst_pct"]) * r["notional"] / r["budget"])
+            if share > 100 * w["over_budget_above"]:
+                key = "capped" if r["capped"] else "over_budget"
+            elif r["capped"] and share < 100 * w["capped_flag_below"]:
+                key = "capped"
+            else:
+                key = None
+            if key and i in rank:
+                flag = w[key].format(share=share, rank=rank[i])
+        out.append({"equal_risk_rank": rank.get(i), "worst_loss_vs_budget_pct": share, "sizing_flag": flag})
+    return out

@@ -104,6 +104,8 @@ def _compare_definitions(trade: ResolvedTrade, candidates, exclusions, notices) 
         terms.append("vanilla_reference")
     if any(c.contributors or c.detractors for c in candidates):
         terms.append("contributions")
+    if any(c.equal_risk_rank is not None for c in candidates):
+        terms.append("equal_risk_rank")
     return explain.definitions(terms, trade.inputs.objectives.tail_constraint)
 
 

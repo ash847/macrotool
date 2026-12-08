@@ -506,6 +506,12 @@ class EngineFacade:
         cell_ids = {f"{CELL_COL_LABELS.get(c.column, c.column)} · {c.row}": c.cell_id for c in scenario_set.cells}
         v2_labels = {c.cell_id: c.label for c in scenario_set.cells}
         standing = explain.standings([s.score_ccy for s in scored])
+        budget = trade.budget.loss_budget if (trade.budget is not None and trade.sizing_spec is None) else None
+        risk = explain.equal_risk([dict(
+            score_pct=s.scenario.score.score_pct if s.scenario else None,
+            worst_pct=min((c.pnl_pct for c in s.scenario.score.cells), default=None) if s.scenario else None,
+            notional=s.notional, capped=s.notional_basis == "capped", budget=budget,
+        ) for s in scored])
         candidates, spec_by_id = [], {}
         for rank, s in enumerate(scored, 1):
             ev = self._evidence(trade, s, stamp)
@@ -516,6 +522,7 @@ class EngineFacade:
                 structure=ev, pnl_by_cell=self._cell_pnl(trade, s), origin=s.origin, rank=rank,
                 contributors=pos, detractors=neg,
                 standing=standing[rank - 1], drivers=explain.driver_roles(driver_contribs(s.scenario.score)),
+                **risk[rank - 1],
             ))
         exclusions = [e.model_copy(update={"family_name": _family_name(e.family)}) for e in exclusions]
         return scenario_set, candidates, exclusions, basis, notices, spec_by_id

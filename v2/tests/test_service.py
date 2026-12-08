@@ -336,3 +336,16 @@ def test_up_to_ten_alternatives_and_desk_names(svc):
         assert "_" not in c.structure.label.split()[0], c.structure.label
         if c.structure.family == "european_rko":
             assert c.structure.label.startswith("ERKO") and c.structure.family_name == "ERKO"
+
+
+def test_a_capped_vanilla_is_flagged_with_its_equal_risk_rank(svc):
+    r0 = svc.prepare_analysis(PrepareAnalysisRequest(view_change=ViewUpdate(
+        pair="EURUSD", expiry=FEB, target=TargetLevel(level=1.30))), ME)
+    r = svc.compare_structures(CompareStructuresRequest(
+        context=_ref(r0), include_vanilla=False, engine_alternatives=5, per_family=5, families=("vanilla",)), ME)
+    capped = [c for c in r.candidates if c.structure.notional_basis == "capped" and c.sizing_flag]
+    assert capped, [(c.structure.label, c.structure.notional_basis) for c in r.candidates]
+    for c in capped:
+        assert c.worst_loss_vs_budget_pct < 95 and f"rank #{c.equal_risk_rank}" in c.sizing_flag
+    assert sorted(c.equal_risk_rank for c in r.candidates) == list(range(1, len(r.candidates) + 1))
+    assert "equal_risk_rank" in r.definitions

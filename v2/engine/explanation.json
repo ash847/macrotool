@@ -121,6 +121,7 @@
     "stop": "Stop and loss budget (fixed-loss sizing): the stop is measured from the forward. It sits on the other side of the forward from the target, at the forward-to-target distance divided by the reward:risk. The loss budget is capital times that distance, and each structure is sized so its modelled loss equals the budget.",
     "vanilla_reference": "Vanilla baseline: the best-scoring single option on the engine's list of strikes (at-the-money-forward out to 10 delta), on the view's side. Shown only if it makes money at the target after its premium. It is the plain benchmark every other structure is compared with.",
     "contributions": "Helps most / hurts most: the scenarios that add most to, or take most from, the structure's scenario-weighted P&L, as a signed % of its total absolute weighted P&L.",
+    "equal_risk_rank": "Equal-risk rank: where a structure would rank if every structure were sized to lose the same amount in its worst scenario. A cheap structure capped at 10× capital puts less than the budget at risk, so it ranks higher at equal risk; a structure whose worst loss is far above the budget (credit structures, seagulls) ranks lower. It explains size effects; the ranking itself stays by P&L at the size actually traded.",
     "tails": "A tail is a side where the structure is net short options beyond its last strike, so its loss keeps growing the further spot runs that way. A tail restriction excludes structures with an open-ended loss on that side."
   },
   "tail_constraint": {
@@ -145,5 +146,13 @@
     "european_rko": "ERKO",
     "european_digital": "Digital",
     "european_digital_rko": "Digital RKO"
+  },
+
+  "equal_risk": {
+    "_how": "Equal-risk rank: candidates re-ordered by scenario-weighted P&L per unit of worst scenario loss (the most negative cell of the grid), i.e. as if every one were sized to lose the same amount in its worst scenario. It never replaces the ranking. A sizing flag is shown when a candidate is capped and its worst scenario loss is below capped_flag_below times the budget, or its worst scenario loss is more than over_budget_above times the loss budget (fixed-loss sizing only). Founder approved the flag + equal-risk rank on 2026-12-08; wording not yet reviewed.",
+    "over_budget_above": 1.1,
+    "capped_flag_below": 0.95,
+    "capped": "Capped at 10× capital: its worst scenario loss is {share}% of the loss budget. At equal risk it would rank #{rank}.",
+    "over_budget": "Its worst scenario loss is {share}% of the loss budget. At equal risk it would rank #{rank}."
   }
 }

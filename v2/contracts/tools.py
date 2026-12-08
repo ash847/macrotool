@@ -197,6 +197,14 @@ class CandidateResult(Frozen):
         description="Which kinds of scenario hold this structure up or drag it down, in words "
                     "(e.g. {'the move': 'main support', 'time': 'drags'}). See ScenarioLens.driver_meanings.",
     )
+    equal_risk_rank: int | None = Field(
+        default=None, description="Where it would rank if every candidate were sized to lose the same amount in its "
+                                  "worst scenario. Explains size effects; never re-rank on it. None when unsized.")
+    worst_loss_vs_budget_pct: float | None = Field(
+        default=None, description="Worst scenario loss at this notional, as % of the loss budget. Fixed-loss sizing only.")
+    sizing_flag: str | None = Field(
+        default=None, description="Set when size distorts the comparison (capped at 10× capital, or worst scenario "
+                                  "loss well above the budget), in words with the equal-risk rank. Relay it.")
 
 
 class ScenarioLens(Frozen):
