@@ -16,7 +16,7 @@
     "K+½σ": "Overshoot: spot is half a standard deviation beyond the target.",
     "−½σ": "Mild adverse: spot has moved half a standard deviation against the view from today's level.",
     "−1σ": "Full reversal: spot has moved one standard deviation against the view from today's level.",
-    "Δvol": "Vol moves: spot unchanged, implied vol moved a little up and a little down, the two results averaged. Shows whether the structure gains or loses when vol moves either way."
+    "Δvol": "Vol moves: spot unchanged, implied vol moved a little up and a little down, and the worse of the two results kept. Shows what the structure loses if vol moves the wrong way for it."
   },
   "scenario_column_labels": {
     "S": "No move", "t%→K": "On track", "K−½σ": "Falls short", "K": "Target hit", "K+½σ": "Overshoot",

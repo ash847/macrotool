@@ -150,7 +150,7 @@ class ScenarioCell(Frozen):
     spot: float
     forward: float = Field(description="Scenario forward used for mark-to-market.")
     vol_shocks: tuple[float, ...] = Field(
-        default=(), description="Vol shocks averaged in this cell, annualised decimal (e.g. ±0.005). Empty = vol unchanged."
+        default=(), description="Vol shocks tried in this cell (the worse result is kept), annualised decimal (e.g. ±0.005). Empty = vol unchanged."
     )
 
 
