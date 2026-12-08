@@ -74,7 +74,7 @@ def test_agent_pack_uses_plain_labels_not_engine_shorthand():
     })
     assert not is_error
     assert "implied vol (ATM)=" in text
-    assert "target distance from forward=" in text
+    assert "target distance from spot=" in text
     assert "carry vs vol:" in text
     for shorthand in ("atm_vol=", "target_z(fwd)", "put_call=", "regime="):
         assert shorthand not in text

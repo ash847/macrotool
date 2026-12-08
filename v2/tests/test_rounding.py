@@ -41,7 +41,7 @@ def test_compare_and_price_results_are_at_quoting_precision(market, pair, level)
     assert lv == (2 if pair.endswith("JPY") else 4)
 
     m = out.market
-    assert _places(m.spot) <= lv and _places(m.forward) <= lv and _places(m.atm_vol) <= 4
+    assert _places(m.spot) <= lv and _places(m.forward) <= lv and _places(m.atm_vol_pct) <= 2
     assert m.target_distance_sigma is None or _places(m.target_distance_sigma) <= 1
     for cell in out.scenarios.cells:
         assert _places(cell.spot) <= lv and _places(cell.forward) <= lv and _places(cell.time_fraction) <= 2
@@ -52,12 +52,11 @@ def test_compare_and_price_results_are_at_quoting_precision(market, pair, level)
             assert money is None or _places(money.amount) == 0
         for leg in e.legs:
             assert leg.strike is None or _places(leg.strike) <= lv
-            assert leg.vol is None or _places(leg.vol) <= 4
+            assert leg.vol_pct is None or _places(leg.vol_pct) <= 2
         assert all(_places(b) <= lv for b in e.breakevens)
         for p in c.pnl_by_cell.values():
             assert _places(p.pct) <= 2 and (p.amount is None or _places(p.amount.amount) == 0)
-        assert all(_places(s.signed_share) <= 2 for s in (*c.contributors, *c.detractors))
-        assert c.fit_pct is None or _places(c.fit_pct) == 0
+        assert all(_places(s.share_pct) <= 0 for s in (*c.contributors, *c.detractors))
 
     priced = svc.price_structure(PriceStructureRequest(context=ref, structure=StructureSpec(grammar="1x2 40d/20d")), ME)
     assert all(_places(l.strike) <= lv for l in priced.evidence.legs)

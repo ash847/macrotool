@@ -137,7 +137,6 @@ def render_market_state(pack, view) -> str:
     target_spot = f"{pack.target:.4f}" if pack.target is not None else "—"
     target_pct = f"{pack.target / state.spot - 1:+.2%}" if pack.target is not None and state.spot > 0 else "—"
     budget = _money(pack.loss_budget, view.pair[:3]) if pack.sizing_method != "kelly" else "N/A — Kelly sizing"
-    target_z = f"{state.target_z:+.2f}σ" if state.target_z is not None else "—"
     target_z_spot = f"{state.target_z_spot:+.2f}σ" if state.target_z_spot is not None else "—"
     ratio = f"{state.atmfsratio:.2f}x" if state.atmfsratio is not None else "—"
     quotes = pack.market_quotes
@@ -151,10 +150,9 @@ def render_market_state(pack, view) -> str:
         "",
         "Target (%) is the signed move from spot. " + load_agent_vocabulary()["loss_budget_footnote"],
         "",
-        f"| {L('carry')} | {L('carry_vs_vol')} | {L('target_distance_spot')} | "
-        f"{L('target_distance_fwd')} | {L('carry_payout_ratio')} |",
-        "| :---: | :---: | :---: | :---: | :---: |",
-        f"| {state.c:+.3f} | {UL.carry_vs_vol_label(state.carry_regime)} | {target_z_spot} | {target_z} | {ratio} |",
+        f"| {L('carry')} | {L('carry_vs_vol')} | {L('target_distance_spot')} | {L('carry_payout_ratio')} |",
+        "| :---: | :---: | :---: | :---: |",
+        f"| {state.c:+.3f} | {UL.carry_vs_vol_label(state.carry_regime)} | {target_z_spot} | {ratio} |",
         "",
         f"| {L('rate_base', ccy=view.pair[:3])} | {L('rate_quote', ccy=view.pair[3:])} | "
         f"{L('skew')} | {L('smile_curvature')} |",

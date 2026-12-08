@@ -313,11 +313,11 @@ def _render_trade_analytics(flow, is_admin: bool, key_prefix: str, eval_result=N
 
     # Compact market read (mirrors the top of Trade View).
     pair = flow.view.pair
-    tz = f"{ms.target_z:+.2f}σ" if ms.target_z is not None else "—"
+    tz = f"{ms.target_z_spot:+.2f}σ" if ms.target_z_spot is not None else "—"
     st.caption(
         f"**{pair}** {'Long' if is_call else 'Short'} · {flow.view.horizon_days}d · "
         f"spot {ms.spot:.4f} · fwd {ms.fwd:.4f} · target {target:.4f} · "
-        f"target_z(fwd) {tz} · carry regime {ms.carry_regime}"
+        f"target_z(spot) {tz} · carry regime {ms.carry_regime}"
     )
     if ms.target_z is not None and abs(ms.target_z) < 0.25:
         st.info("Target is < 0.25σ from the forward — a small move to structure around.")

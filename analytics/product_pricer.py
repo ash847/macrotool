@@ -35,6 +35,7 @@ from analytics.product_model import (
     Structure,
     ResolvedContract,
     ResolvedLeg,
+    net_rr_at_target,
 )
 from analytics.strike_resolver import otm_call_strike, otm_put_strike
 from analytics.structure_pricer import _VolModel
@@ -361,11 +362,7 @@ def _price_constructed(structure: Structure, package: ConstructedPackage, ms: Ma
     payoff_pct = rr = None
     if target is not None:
         payoff_pct = entry_target_payoff(contract, target)
-        rr = (
-            (payoff_pct / prem_pct)
-            if (payoff_pct is not None and not is_zero_cost and prem_pct > 1e-8)
-            else None
-        )
+        rr = net_rr_at_target(payoff_pct, prem_pct, is_zero_cost)
 
     from analytics.expiry_breakeven import expiry_breakevens
 

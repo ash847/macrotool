@@ -124,3 +124,18 @@ def test_the_pms_own_strikes_are_priced_and_ranked_with_the_rest(market):
 def test_the_wording_file_parses_and_has_no_placeholder():
     w = json.loads(explain.PATH.read_text(encoding="utf-8"))
     assert "_placeholder" not in w
+
+
+def test_definitions_cover_the_terms_feedback_asked_about():
+    from v2.engine import explain
+
+    d = explain.definitions(["target_distance_sigma", "rr_at_target", "stop", "vanilla_reference",
+                             "contributions", "tails", "not_a_term"], "both")
+    assert set(d) == {"target_distance_sigma", "rr_at_target", "stop", "vanilla_reference",
+                      "contributions", "tails", "tail_constraint"}
+    assert "spot" in d["target_distance_sigma"] and "net of premium" in d["rr_at_target"]
+    assert "forward" in d["stop"]
+    assert d["tail_constraint"].endswith("No open-ended loss whichever way spot goes.")
+    assert "tail_constraint" not in explain.definitions(["tails"], "none")
+
+

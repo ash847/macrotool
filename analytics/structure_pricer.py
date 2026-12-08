@@ -39,7 +39,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from analytics.market_state import MarketState
-from analytics.product_model import PricedStructure as ProductPrice, ResolvedContract
+from analytics.product_model import PricedStructure as ProductPrice, ResolvedContract, net_rr_at_target
 from analytics.construction_risk import declared_additional_loss, leg_risk, passes_no_tails, reconcile
 from analytics.expiry_breakeven import variant_terms
 from analytics.trade_economics import TradeEconomics, compute_trade_economics
@@ -111,7 +111,7 @@ class PricedVariant:
     net_premium_pct: float        # fraction of spot; 0.0 for zero-cost
     breakeven: float | None       # spot at expiry where P&L = 0 (None for digital / zero-cost)
     payoff_at_target_pct: float | None  # gross payoff at target as fraction of spot
-    rr_at_target: float | None    # gross payoff / premium; None if zero-cost or no target
+    rr_at_target: float | None    # net: (payoff − premium) / premium; None if zero-cost, credit or no target
     max_loss_pct: float           # fraction of spot
     wing_ratio: float | None      # seagull only: units of wing sold per unit of spread
     is_zero_cost: bool
@@ -620,7 +620,7 @@ def _vanilla(
         if target is not None:
             raw = max(target - K, 0.0) if is_call else max(K - target, 0.0)
             payoff_pct = raw / target
-            rr = (payoff_pct / prem_pct) if prem_pct > 1e-8 else None
+            rr = net_rr_at_target(payoff_pct, prem_pct)
 
         result.append(PricedVariant(
             variant_label=v["label"],
@@ -670,7 +670,7 @@ def _spread(
             else:
                 raw = min(max(K_long - target, 0.0), max_payoff)
             payoff_pct = raw / target
-            rr = (payoff_pct / prem_pct) if prem_pct > 1e-8 else None
+            rr = net_rr_at_target(payoff_pct, prem_pct)
 
         result.append(PricedVariant(
             variant_label=v["label"],
@@ -720,11 +720,7 @@ def _1x1p5(
             gross_at_target = ((max(target - K1, 0.0) - 1.5 * max(target - K2, 0.0)) if is_call
                                else (max(K1 - target, 0.0) - 1.5 * max(K2 - target, 0.0)))
             payoff_pct = gross_at_target / target
-        rr = (
-            payoff_pct / prem_pct
-            if (payoff_pct is not None and not is_zero_cost and prem_pct > 1e-8)
-            else None
-        )
+        rr = net_rr_at_target(payoff_pct, prem_pct, is_zero_cost)
 
         # Max loss = net premium paid (the open tail beyond the short strike is not
         # capitalised into the sizing max-loss). Drives the notional via _size_variant.
@@ -776,11 +772,7 @@ def _1x2(
             gross_at_target = ((max(target - K1, 0.0) - 2.0 * max(target - K2, 0.0)) if is_call
                                else (max(K1 - target, 0.0) - 2.0 * max(K2 - target, 0.0)))
             payoff_pct = gross_at_target / target
-        rr = (
-            payoff_pct / prem_pct
-            if (payoff_pct is not None and not is_zero_cost and prem_pct > 1e-8)
-            else None
-        )
+        rr = net_rr_at_target(payoff_pct, prem_pct, is_zero_cost)
 
         # Max loss = net premium paid (open tail beyond the short strike not capitalised).
         max_loss_pct = abs(prem_pct)
@@ -850,11 +842,7 @@ def _1x2x1(
                 gross = (max(K1 - target, 0.0) - 2.0 * max(K2 - target, 0.0)
                          + max(K3 - target, 0.0))
             payoff_pct = gross / target
-        rr = (
-            payoff_pct / prem_pct
-            if (payoff_pct is not None and not is_zero_cost and prem_pct > 1e-8)
-            else None
-        )
+        rr = net_rr_at_target(payoff_pct, prem_pct, is_zero_cost)
 
         # Long butterfly: expiry payoff is non-negative, so max loss = net premium
         # paid (the wing caps the 1x2's open tail). Clamp at 0 for a (rare) credit.
@@ -1008,10 +996,10 @@ def _digital(
             if itm:
                 # Fixed base-ccy payout → payoff at target is exactly 100%.
                 payoff_pct = 1.0
-                rr = payoff_pct / prem_pct if prem_pct > 1e-8 else None
+                rr = net_rr_at_target(payoff_pct, prem_pct)
             else:
                 payoff_pct = 0.0
-                rr = 0.0
+                rr = net_rr_at_target(payoff_pct, prem_pct)
 
         result.append(PricedVariant(
             variant_label=v["label"],
@@ -1064,10 +1052,10 @@ def _digital_rko(
             if itm and not_ko:
                 # Fixed quote-ccy payout of entry spot → base ccy = spot/target.
                 payoff_pct = spot / target
-                rr = payoff_pct / prem_pct if prem_pct > 1e-8 else None
+                rr = net_rr_at_target(payoff_pct, prem_pct)
             else:
                 payoff_pct = 0.0
-                rr = 0.0
+                rr = net_rr_at_target(payoff_pct, prem_pct)
 
         result.append(PricedVariant(
             variant_label=v["label"],
@@ -1123,10 +1111,10 @@ def _european_rko(
         not_ko = (target < barrier) if is_call else (target > barrier)
         if raw > 0.0 and not_ko:
             payoff_pct = raw / target
-            rr = payoff_pct / prem_pct if prem_pct > 1e-8 else None
+            rr = net_rr_at_target(payoff_pct, prem_pct)
         else:
             payoff_pct = 0.0
-            rr = 0.0
+            rr = net_rr_at_target(payoff_pct, prem_pct)
 
         result.append(PricedVariant(
             variant_label=v["label"],

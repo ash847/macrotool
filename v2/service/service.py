@@ -68,6 +68,45 @@ def _rounded(method):
     return wrapper
 
 
+def _common_terms(trade: ResolvedTrade, tail_in_play: bool) -> list[str]:
+    terms = []
+    if trade.resolved_view is not None and trade.market_fields.get("target_distance_sigma") is not None:
+        terms.append("target_distance_sigma")
+    if trade.budget is not None and trade.sizing_spec is None:
+        terms.append("stop")
+    if tail_in_play:
+        terms.append("tails")
+    return terms
+
+
+def _tail_in_play(trade: ResolvedTrade, exclusions=(), notices=()) -> bool:
+    return (trade.inputs.objectives.tail_constraint != "none"
+            or any(e.reason_code == "pm_tail_constraint" for e in exclusions)
+            or any(n.code == "CONFLICTS_WITH_TAIL_CONSTRAINT" for n in notices))
+
+
+def _price_definitions(trade: ResolvedTrade, evidence, notices) -> dict[str, str]:
+    from v2.engine import explain
+
+    terms = _common_terms(trade, _tail_in_play(trade, notices=notices))
+    if evidence.rr_at_target is not None:
+        terms.insert(1, "rr_at_target")
+    return explain.definitions(terms, trade.inputs.objectives.tail_constraint)
+
+
+def _compare_definitions(trade: ResolvedTrade, candidates, exclusions, notices) -> dict[str, str]:
+    from v2.engine import explain
+
+    terms = _common_terms(trade, _tail_in_play(trade, exclusions, notices))
+    if any(c.structure.rr_at_target is not None for c in candidates):
+        terms.append("rr_at_target")
+    if any(c.origin == "vanilla_reference" for c in candidates):
+        terms.append("vanilla_reference")
+    if any(c.contributors or c.detractors for c in candidates):
+        terms.append("contributions")
+    return explain.definitions(terms, trade.inputs.objectives.tail_constraint)
+
+
 class MacroToolService:
     def __init__(self, market: MarketData, config: ConfigProvider, store=None, *,
                  clock: Callable[[], datetime] | None = None, new_id: Callable[[str], str] | None = None,
@@ -177,7 +216,8 @@ class MacroToolService:
                 request_id=request_id, status="complete", versions=self._versions(bundle),
                 assumptions=tuple(trade.assumptions), notices=(*trade.notices, *notices),
                 resolved_view=trade.resolved_view, market=facade.market_evidence(trade, stamp),
-                evidence=evidence, **self._ctx_fields(ctx, stamp),
+                evidence=evidence, definitions=_price_definitions(trade, evidence, notices),
+                **self._ctx_fields(ctx, stamp),
             )
         except _Refused as r:
             return PriceStructureResult(
@@ -200,6 +240,7 @@ class MacroToolService:
                 scenarios, candidates, exclusions, basis, notices, specs = facade.compare_with_specs(
                     trade, req.candidates, include_vanilla=req.include_vanilla,
                     engine_alternatives=req.engine_alternatives, stamp=stamp,
+                    per_family=req.per_family, families=req.families,
                 )
             except Unsupported as e:
                 raise _Refused("unsupported", [*trade.notices,
@@ -216,6 +257,7 @@ class MacroToolService:
                 notices=(*trade.notices, *notices), resolved_view=trade.resolved_view,
                 market=facade.market_evidence(trade, stamp), scenarios=scenarios,
                 scenario_lens=facade.scenario_lens(trade), candidates=tuple(candidates), exclusions=tuple(exclusions), alternatives_basis=basis,
+                definitions=_compare_definitions(trade, candidates, exclusions, notices),
                 **self._ctx_fields(ctx, stamp),
             )
         except _Refused as r:

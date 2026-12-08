@@ -41,7 +41,7 @@ The biggest single change: a lot of today's prompt exists to stop the model from
 | 18 | Tail and capped-upside filter definitions (verified finite max loss; capped = vanilla only) | **Engine** + **Public guidance** (definitions only) | Already enforced in `knowledge_engine/tail_policy.py`. |
 | 19 | Context guidance, findings, "what separated the top pick": synthesise into a desk view | **Private assessment** | This is the core of the judgment layer. |
 | 20 | Never reveal scenario weights, scores, formulas or internal regime labels | **Contract** | V2 results simply don't contain them. A prompt rule is then a backstop, not the guard. |
-| 21 | Normalised contribution shares and fit % are approved public output | **Contract** | `CandidateResult.contributors` / `detractors` / `fit_pct`, on every candidate (comparisons are always ranked, D11). |
+| 21 | Normalised contribution shares and fit % are approved public output | **Contract** | `CandidateResult.contributors` / `detractors`, on every candidate (`fit_pct` dropped 2026-12-08, founder: one ranking, by P&L) (comparisons are always ranked, D11). |
 | 22 | "Do not ask the PM for a dollar budget" | **Changes in V2 — founder decision** | V2 plans to size "from explicit risk assumptions", which may mean asking for a risk budget. See D5. |
 | 23 | REFRESHED / SETTINGS UPDATED supersede earlier packs | **Contract** | Replaced by context versions: every result names the version it used. |
 | 24 | Shortlist references, stale ranks, "never reuse an old reference" | **Contract** | Replaced by `context_id` + version + evidence IDs. |

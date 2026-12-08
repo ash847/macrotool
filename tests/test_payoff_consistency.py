@@ -60,7 +60,9 @@ def test_ratio_target_all_legs_across_strikes(family, ratio, direction):
         assert product.payoff_at_target_pct == pytest.approx(expected)
         assert variant.economics.target_net_pnl_pct == pytest.approx(expected - variant.net_premium_pct)
         if variant.rr_at_target is not None:
-            assert variant.rr_at_target == pytest.approx(expected / variant.net_premium_pct)
+            # R:R is net of premium: (payoff − premium) / premium.
+            assert variant.rr_at_target == pytest.approx(
+                (expected - variant.net_premium_pct) / variant.net_premium_pct)
         assert product.breakevens == pytest.approx(variant.breakevens)
         for root in variant.breakevens:
             value = _value_variant(family, variant, root, ms.vol, 0, ms.r_d, ms.r_f, ms.spot, is_call)
@@ -94,3 +96,12 @@ def test_capped_quote_payoff_can_have_two_base_currency_breakevens():
 
 def test_no_breakeven_when_premium_exceeds_maximum_payoff():
     assert expiry_breakevens([(1, 100, True)], 1.1) == ([], False)
+
+
+def test_rr_at_target_is_net_of_premium():
+    from analytics.product_model import net_rr_at_target
+    assert net_rr_at_target(0.05, 0.01) == pytest.approx(4.0)      # pays 5, costs 1 → nets 4
+    assert net_rr_at_target(0.0, 0.01) == pytest.approx(-1.0)      # pays nothing → loses premium
+    assert net_rr_at_target(0.05, 0.01, is_zero_cost=True) is None
+    assert net_rr_at_target(0.05, -0.002) is None                  # credit: no ratio
+    assert net_rr_at_target(None, 0.01) is None

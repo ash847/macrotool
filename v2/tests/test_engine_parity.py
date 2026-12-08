@@ -121,7 +121,8 @@ def test_engine_alternatives_match_the_agent_pack(market, bundle, pair, expiry, 
     for c in candidates:
         rec = agent[c.structure.family]
         v = rec.variant
-        assert c.structure.label == f"{rec.structure_id} {v.variant_label}"
+        from v2.engine.explain import family_name
+        assert c.structure.label == f"{family_name(rec.structure_id)} {v.variant_label}"
         _same_strikes(c.structure, v)
         assert _close(c.structure.premium_pct, v.net_premium_pct * 100)
         assert _close(c.structure.notional.amount, v.structure_notional)

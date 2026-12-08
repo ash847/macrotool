@@ -136,6 +136,10 @@ class PriceStructureRequest(_TradeSelector):
 
 class PriceStructureResult(_AnalysisResult):
     evidence: StructureEvidence | None = None
+    definitions: dict[str, str] = Field(
+        default_factory=dict,
+        description="Plain definitions of the terms this result uses (R:R, target distance, stop, "
+                    "vanilla baseline, tails...). Relay them when the PM asks what something means.")
 
 
 # --- compare_structures ------------------------------------------------------
@@ -149,8 +153,8 @@ class ScenarioCell(Frozen):
     time_fraction: float = Field(ge=0, le=1)
     spot: float
     forward: float = Field(description="Scenario forward used for mark-to-market.")
-    vol_shocks: tuple[float, ...] = Field(
-        default=(), description="Vol shocks tried in this cell (the worse result is kept), annualised decimal (e.g. ±0.005). Empty = vol unchanged."
+    vol_shocks_pct: tuple[float, ...] = Field(
+        default=(), description="Vol shocks tried in this cell (the worse result is kept), in vol points (e.g. -0.5, 0.5). Empty = vol unchanged."
     )
 
 
@@ -172,7 +176,7 @@ class ContributionShare(Frozen):
     """Relative influence of one scenario on the result. Not a probability or a return."""
 
     scenario: str
-    signed_share: float = Field(ge=-1, le=1)
+    share_pct: float = Field(ge=-100, le=100, description="Signed share of the total absolute weighted P&L, in % (+42 = 42% of the support).")
     cell_id: str | None = Field(default=None, description="The ScenarioCell this is; see the row and column meanings.")
 
 
@@ -184,9 +188,6 @@ class CandidateResult(Frozen):
     pnl_by_cell: dict[str, CellPnl] = Field(description="Keyed by ScenarioCell.cell_id.")
     origin: Literal["requested", "vanilla_reference", "engine_alternative"]
     rank: int = Field(ge=1, description="1 = best by scenario-weighted P&L.")
-    fit_pct: float | None = Field(
-        default=None, description="Family fit, % of maximum. Not a probability. None if the family has no fit score."
-    )
     contributors: tuple[ContributionShare, ...] = ()
     detractors: tuple[ContributionShare, ...] = ()
     standing: str | None = Field(
@@ -231,6 +232,7 @@ ExclusionCode = Literal[
 
 class Exclusion(Frozen):
     family: str
+    family_name: str | None = Field(default=None, description="Short desk name; use it when naming the family.")
     reason_code: ExclusionCode
     reason: str = Field(description="Plain words; no internal labels or scores.")
 
@@ -239,11 +241,20 @@ class CompareStructuresRequest(_TradeSelector):
     candidates: tuple[StructureSpec, ...] = Field(default=(), max_length=8)
     include_vanilla: bool = True
     engine_alternatives: int = Field(
-        default=0, ge=0, le=5,
+        default=0, ge=0, le=10,
         description=(
-            "How many supported alternatives to add, chosen by the engine's selector. "
-            "`alternatives_basis` says how."
+            "How many supported alternatives to add, chosen by the engine's selector (up to 10). "
+            "`alternatives_basis` says how. More are usually available than you asked for: say so."
         ),
+    )
+    per_family: int = Field(
+        default=1, ge=1, le=5,
+        description="How many constructions of each family to show, best first. 1 = best of each family only.",
+    )
+    families: tuple[str, ...] = Field(
+        default=(), max_length=11,
+        description="Restrict alternatives to these engine family ids (e.g. ['1x2_spread'] for 'show me all the "
+                    "1x2s', with per_family raised). Empty = every family.",
     )
 
 
@@ -255,6 +266,10 @@ class CompareStructuresResult(_AnalysisResult):
     alternatives_basis: str | None = Field(
         default=None, description="Plain statement of how engine alternatives were chosen. Set when any were added."
     )
+    definitions: dict[str, str] = Field(
+        default_factory=dict,
+        description="Plain definitions of the terms this result uses (R:R, target distance, stop, "
+                    "vanilla baseline, tails...). Relay them when the PM asks what something means.")
 
     @model_validator(mode="after")
     def _ranked(self):

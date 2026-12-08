@@ -137,8 +137,8 @@ def render_pack(pack: StandardPack, view: TradeView) -> str:
             "spread; higher → carry capture is better rewarded. This is NOT a measure of "
             "whether carry helps or hurts your view.)"
         )
-    if ms.target_z is not None:
-        lines.append(f"  target distance from forward={ms.target_z:+.2f}σ ({ms.put_call} side)")
+    if ms.target_z_spot is not None:
+        lines.append(f"  target distance from spot={ms.target_z_spot:+.2f}σ ({ms.put_call} side)")
 
     # Context guidance — the verbal spec of how this regime is scored (the scenario-
     # weighting lens). Relay when explaining WHY a structure suits the regime; it does

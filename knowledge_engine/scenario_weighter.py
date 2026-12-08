@@ -246,7 +246,9 @@ def get_driver_glossary() -> dict:
 
 
 _FIELD_GETTERS = {
-    "target_z_abs":      lambda ms, prefs: abs(ms.target_z) if ms.target_z is not None else None,
+    # Target distance in σ from SPOT (founder, 2026-12-08) — the same basis as the
+    # affinity scorer. Construction still uses the forward-anchored `target_z`.
+    "target_z_abs":      lambda ms, prefs: abs(ms.target_z_spot) if ms.target_z_spot is not None else None,
     "carry_regime":      lambda ms, prefs: ms.carry_regime,
     "with_carry":        lambda ms, prefs: ms.with_carry,
     "T":                 lambda ms, prefs: ms.T,

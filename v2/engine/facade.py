@@ -49,7 +49,7 @@ from v2.contracts.tools import (
 from v2.engine.market import MarketData, engine_version
 from v2.engine.structures import ReadStructure, StructureNotSupported, read_structure
 
-DEFAULT_CAPITAL = 1_000_000.0  # base-ccy units; sizing is linear in capital, so rankings do not depend on it
+DEFAULT_CAPITAL = 100_000_000.0  # base-ccy units; sizing is linear in capital, so rankings do not depend on it
 
 
 class Unsupported(Exception):
@@ -308,8 +308,8 @@ class EngineFacade:
             option_side="call" if setup.is_call else "put",
         )
         market_fields = dict(
-            as_of=as_of, spot=ms.spot, forward=ms.fwd, atm_vol=ms.vol,
-            target_distance_sigma=ms.target_z,
+            as_of=as_of, spot=ms.spot, forward=ms.fwd, atm_vol_pct=ms.vol * 100.0,
+            target_distance_sigma=ms.target_z_spot,
             carry_alignment="none" if ms.carry_regime == 0 else ("with" if ms.with_carry else "counter"),
             illustrative=self.market.ref.illustrative,
         )
@@ -366,7 +366,8 @@ class EngineFacade:
         variant = result.variant
         assign_variant_tails(read.request.family, variant, trade.is_call, construction=variant_dict(read.request))
         notices: list[Notice] = []
-        label = spec.label or read.request.canonical
+        from v2.engine import explain
+        label = spec.label or explain.named(read.request.family, read.request.canonical)
         tails = resolved_tail_constraint(trade.inputs.objectives.tail_constraint, trade.direction)
         tail_reason = tail_exclusion_reason(variant, tails, trade.direction)
         if tail_reason:
@@ -407,26 +408,28 @@ class EngineFacade:
     # ------------------------------------------------------------------ compare
 
     def compare(self, trade: ResolvedTrade, specs: tuple[StructureSpec, ...], *, include_vanilla: bool,
-                engine_alternatives: int, stamp: Stamp):
+                engine_alternatives: int, stamp: Stamp, per_family: int = 1, families: tuple[str, ...] = ()):
         """Returns (ScenarioSet, [CandidateResult], [Exclusion], alternatives_basis, [Notice])."""
         if trade.frame is None:
             raise Unsupported("TARGET_REQUIRED",
                               "Comparing structures needs a target level away from the forward: "
                               "the scenarios are built around it.")
         return self.compare_with_specs(trade, specs, include_vanilla=include_vanilla,
-                                       engine_alternatives=engine_alternatives, stamp=stamp)[:5]
+                                       engine_alternatives=engine_alternatives, stamp=stamp,
+                                       per_family=per_family, families=families)[:5]
 
     def compare_with_specs(self, trade: ResolvedTrade, specs: tuple[StructureSpec, ...], *, include_vanilla: bool,
-                           engine_alternatives: int, stamp: Stamp):
+                           engine_alternatives: int, stamp: Stamp, per_family: int = 1,
+                           families: tuple[str, ...] = ()):
         """As ``compare``, plus {evidence_id: StructureSpec} for the requested candidates."""
         if trade.frame is None:
             raise Unsupported("TARGET_REQUIRED",
                               "Comparing structures needs a target level away from the forward: "
                               "the scenarios are built around it.")
         with pinned_config(self.bundle):
-            return self._compare(trade, specs, include_vanilla, engine_alternatives, stamp)
+            return self._compare(trade, specs, include_vanilla, engine_alternatives, stamp, per_family, families)
 
-    def _compare(self, trade, specs, include_vanilla, n_alt, stamp):
+    def _compare(self, trade, specs, include_vanilla, n_alt, stamp, per_family=1, families=()):
         notices: list[Notice] = []
         exclusions: list[Exclusion] = []
         scored: list[_Scored] = []
@@ -454,13 +457,23 @@ class EngineFacade:
 
         basis = None
         if n_alt:
-            alts, alt_exclusions = self._alternatives(trade, n_alt, skip_vanilla=include_vanilla)
+            from v2.engine.structures import supported_families
+            unknown = [f for f in families if f not in supported_families()]
+            if unknown:
+                notices.append(Notice(code="UNKNOWN_FAMILY", severity="warning", message=(
+                    f"Not a MacroTool family: {', '.join(unknown)}. Supported: {', '.join(supported_families())}.")))
+            alts, alt_exclusions = self._alternatives(trade, n_alt, skip_vanilla=include_vanilla,
+                                                      per_family=per_family, families=tuple(families))
             scored.extend(alts)
             exclusions.extend(alt_exclusions)
             if alts:
+                from v2.engine.explain import family_name
+                scope = (f"from {', '.join(family_name(f) for f in families)} only, " if families else "")
+                each = "best construction of each family" if per_family == 1 else \
+                    f"up to {per_family} constructions of each family, best first"
                 basis = (f"The engine's {len(alts)} highest-scoring supported "
-                         f"{'family' if len(alts) == 1 else 'families'} for this view by scenario-weighted P&L, "
-                         "best construction of each, after your structure and tail preferences.")
+                         f"{'structure' if len(alts) == 1 else 'structures'} for this view by scenario-weighted "
+                         f"P&L, {scope}{each}, after your structure and tail preferences.")
             else:
                 pm = _preference_exclusions(exclusions)
                 notices.append(Notice(code="NO_ALTERNATIVES", message=(
@@ -486,7 +499,6 @@ class EngineFacade:
         from knowledge_engine.scenario_scorer import driver_contribs
         from v2.engine import explain
 
-        fit = self._fit_pct(trade)
         scenario_set = self._scenario_set(trade, stamp)
         from knowledge_engine.scenario_scorer import CELL_COL_LABELS
 
@@ -502,9 +514,10 @@ class EngineFacade:
             pos, neg = self._attribution(s, cell_ids, v2_labels)
             candidates.append(CandidateResult(
                 structure=ev, pnl_by_cell=self._cell_pnl(trade, s), origin=s.origin, rank=rank,
-                fit_pct=fit.get(s.family), contributors=pos, detractors=neg,
+                contributors=pos, detractors=neg,
                 standing=standing[rank - 1], drivers=explain.driver_roles(driver_contribs(s.scenario.score)),
             ))
+        exclusions = [e.model_copy(update={"family_name": _family_name(e.family)}) for e in exclusions]
         return scenario_set, candidates, exclusions, basis, notices, spec_by_id
 
     def scenario_lens(self, trade: ResolvedTrade) -> ScenarioLens | None:
@@ -559,12 +572,14 @@ class EngineFacade:
         notional, basis = _notional(variant, None, trade)
         from v2.engine.structures import FAMILY_SLOTS
         roles = FAMILY_SLOTS.get(family, ())
-        return _Scored(origin, family, f"{family} {variant.variant_label}", variant,
+        from v2.engine.explain import family_name
+        return _Scored(origin, family, f"{family_name(family)} {variant.variant_label}", variant,
                        legs_struct or getattr(variant, "product_price", None), None, roles,
                        tuple(f"engine construction: {variant.variant_label}" for _ in roles),
                        notional, basis, scenario)
 
-    def _alternatives(self, trade: ResolvedTrade, n: int, *, skip_vanilla: bool):
+    def _alternatives(self, trade: ResolvedTrade, n: int, *, skip_vanilla: bool, per_family: int = 1,
+                      families: tuple[str, ...] = ()):
         from knowledge_engine.comparator import PMPreferences, build_comparator_inputs
         from knowledge_engine.preference_policy import preference_exclusion_reason
         from agentic.scenario_comparison import ScenarioEvidence
@@ -598,6 +613,8 @@ class EngineFacade:
             family = item.structure_id
             if family == "vanilla" and skip_vanilla:
                 continue
+            if families and family not in families:
+                continue
             evals = inputs.variant_evaluations_by_structure.get(family) or []
             if not evals:
                 exclusions.append(Exclusion(family=family, reason_code="pricing_failed",
@@ -629,20 +646,12 @@ class EngineFacade:
                 continue
             options = [self._engine_built(trade, family, e.variant, None, "engine_alternative",
                                           ScenarioEvidence(tuple(e.rows), e.pm_score)) for e in kept]
-            best.append(max(options, key=lambda s: (s.score_ccy is not None, s.score_ccy or 0.0)))
+            options.sort(key=lambda s: (s.score_ccy is not None, s.score_ccy or 0.0), reverse=True)
+            best.extend(options[:per_family])
         best.sort(key=lambda s: (s.score_ccy is None, -(s.score_ccy or 0.0), s.family))
         return best[:n], exclusions
 
     # ----------------------------------------------------------------- evidence
-
-    def _fit_pct(self, trade) -> dict[str, float]:
-        from knowledge_engine.structure_scorer import get_scoring_detail, max_possible_score
-
-        ceiling = max_possible_score() or 1.0
-        rows = get_scoring_detail(trade.setup.market_state,
-                                  structure_constraint=trade.inputs.objectives.structure_constraint)
-        return {r["structure_id"]: max(0.0, min(100.0, 100.0 * (r["total_score"] or 0.0) / ceiling))
-                for r in rows if r["eligible"]}
 
     def _scenario_set(self, trade: ResolvedTrade, stamp: Stamp) -> ScenarioSet:
         from v2.engine import explain
@@ -658,7 +667,7 @@ class EngineFacade:
                 label=explain.cell_label(sc["row"], sc["col"]),
                 time_fraction=min(1.0, max(0.0, sc["time_fraction"])),
                 spot=d["scenario_spot"], forward=d["scenario_fwd"],
-                vol_shocks=tuple(sc.get("vol_shifts") or ()),
+                vol_shocks_pct=tuple(x * 100.0 for x in (sc.get("vol_shifts") or ())),
             ))
         rows, cols, sigma_note = explain.scenario_meanings({c.row for c in cells}, {c.column for c in cells})
         return ScenarioSet(
@@ -684,7 +693,7 @@ class EngineFacade:
         def shares(rows):
             def cid(r):
                 return cell_ids.get(r["scenario"])
-            return tuple(ContributionShare(scenario=labels.get(cid(r), r["scenario"]), signed_share=r[_SHARE],
+            return tuple(ContributionShare(scenario=labels.get(cid(r), r["scenario"]), share_pct=r[_SHARE] * 100.0,
                                            cell_id=cid(r))
                          for r in rows if r[_SHARE] is not None)
         return shares(drivers["contributors"]), shares(drivers["detractors"])
@@ -714,7 +723,7 @@ class EngineFacade:
         return StructureEvidence(
             evidence_id=evidence_id, context_id=stamp.context_id, context_version=stamp.context_version,
             pricing_key=stamp.pricing_key,
-            family=s.family, label=s.label, legs=legs, barrier=v.barrier,
+            family=s.family, family_name=_family_name(s.family), label=s.label, legs=legs, barrier=v.barrier,
             premium=money(v.net_premium_pct), premium_pct=v.net_premium_pct * 100.0,
             quoted_premium_pct=s.spec.quoted_premium_pct if s.spec else None,
             is_zero_cost=v.is_zero_cost,
@@ -836,9 +845,15 @@ _PREF_CODES = {"pm_tail_constraint": "tail", "pm_overshoot_participation": "keep
                "pm_target_precision": "make money at the target", "pm_structure_constraint": "structure type"}
 
 
+def _family_name(family: str) -> str:
+    from v2.engine.explain import family_name
+    return family_name(family)
+
+
 def _preference_exclusions(exclusions) -> str:
     """'1x2 spread (tail), seagull (keep paying past the target)' — families a PM preference removed."""
-    return ", ".join(f"{e.family.replace('_', ' ')} ({_PREF_CODES[e.reason_code]})"
+    from v2.engine.explain import family_name
+    return ", ".join(f"{family_name(e.family)} ({_PREF_CODES[e.reason_code]})"
                      for e in exclusions if e.reason_code in _PREF_CODES)
 
 
@@ -912,7 +927,7 @@ def _legs(s: _Scored, is_call: bool) -> tuple[PricedLeg, ...]:
             anchor = req_legs[i] if i < len(req_legs) else None
             out.append(PricedLeg(
                 role=role, side="long" if pl.notional > 0 else "short", ratio=abs(pl.notional),
-                option_type=f"digital_{right}" if digital else right, strike=pl.strike, vol=pl.vol,
+                option_type=f"digital_{right}" if digital else right, strike=pl.strike, vol_pct=None if pl.vol is None else pl.vol * 100.0,
                 delta=anchor.value * 100.0 if anchor is not None and anchor.kind == "delta" else None,
                 read_as=read_as,
             ))
@@ -923,7 +938,7 @@ def _legs(s: _Scored, is_call: bool) -> tuple[PricedLeg, ...]:
         out.append(PricedLeg(
             role=roles[0] if roles else "strike", side="long", ratio=1.0,
             option_type=f"digital_{right}" if s.family == "european_digital" else right,
-            strike=k, vol=None, delta=None,
+            strike=k, vol_pct=None, delta=None,
             read_as=s.read_as[0] if s.read_as else "engine construction",
         ))
     return tuple(out)

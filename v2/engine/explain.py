@@ -82,8 +82,8 @@ def market_state_sentences(ms) -> tuple[str, ...]:
     out = [w["carry_regime"][str(ms.carry_regime)]]
     if ms.carry_regime:
         out.append(w["with_carry"]["true" if ms.with_carry else "false"])
-    if ms.target_z is not None:
-        z = abs(ms.target_z)
+    if ms.target_z_spot is not None:
+        z = abs(ms.target_z_spot)
         out.append(next(b["word"] for b in w["target_distance"]["bands"] if z <= b["max"]))
     out.append(next(b["word"] for b in w["tenor"]["bands"] if ms.T < b["below"]))
     vol_word = w["vol"]["high"] if ms.vol > w["vol"]["high_above"] else w["vol"]["normal"]
@@ -102,3 +102,32 @@ def no_context() -> dict:
 
 def lens_note() -> str:
     return words()["lens_note"]
+
+
+def tail_constraint_words(constraint: str) -> str:
+    """The PM's tail restriction in plain words (never the engine's internal code)."""
+    return words()["tail_constraint"].get(constraint, constraint)
+
+
+def definitions(terms, tail_constraint: str | None = None) -> dict[str, str]:
+    """Plain definitions for the given terms, in the order given. Unknown terms are skipped.
+    When a tail restriction is in force its wording is added as ``tail_constraint``."""
+    d = words()["definitions"]
+    out = {t: d[t] for t in terms if t in d and not t.startswith("_")}
+    if tail_constraint and tail_constraint != "none":
+        out["tail_constraint"] = "Tail restriction in force: " + tail_constraint_words(tail_constraint)
+    return out
+
+
+def family_name(family: str) -> str:
+    """Short desk name for an engine family (e.g. european_rko → ERKO)."""
+    names = words()["family_names"]
+    return names.get(family) or family.replace("_", " ")
+
+
+def named(family: str, label: str) -> str:
+    """Replace a leading engine family id in ``label`` with its desk name."""
+    for prefix in (family, family.replace("_", " ")):
+        if label == prefix or label.startswith(prefix + " "):
+            return family_name(family) + label[len(prefix):]
+    return label

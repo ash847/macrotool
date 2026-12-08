@@ -202,6 +202,9 @@ def test_compare_is_ranked_and_explains_alternatives(svc):
     assert len(r.scenarios.cells) > 0
     for c in r.candidates:
         assert set(c.pnl_by_cell) == {cell.cell_id for cell in r.scenarios.cells}
+    # Definitions come back for the terms used, including the tail restriction in force.
+    assert {"target_distance_sigma", "stop", "vanilla_reference", "tails", "tail_constraint"} <= set(r.definitions)
+    assert "falls a long way" in r.definitions["tail_constraint"]
 
 
 def test_restated_context_mismatch_stops_analysis(svc):
@@ -311,3 +314,25 @@ def test_analysis_waits_for_an_open_blocking_question(svc):
         answers=(Answer(question_id="q-target"),)), ME)
     assert r3.readiness in ("ready", "ready_with_defaults")
     assert svc.compare_structures(CompareStructuresRequest(context=_ref(r3)), ME).status == "complete"
+
+
+def test_alternatives_can_show_several_constructions_of_one_family(svc):
+    v1 = _brl(svc)
+    r = svc.compare_structures(CompareStructuresRequest(
+        context=_ref(v1), include_vanilla=False, engine_alternatives=10,
+        per_family=3, families=("1x2_spread",)), ME)
+    fams = [c.structure.family for c in r.candidates]
+    assert fams and set(fams) == {"1x2_spread"} and 1 < len(fams) <= 3
+    assert all(c.structure.family_name == "1x2 spread" for c in r.candidates)
+    assert "1x2 spread only" in r.alternatives_basis
+    assert [c.rank for c in r.candidates] == list(range(1, len(fams) + 1))
+
+
+def test_up_to_ten_alternatives_and_desk_names(svc):
+    v1 = _brl(svc)
+    r = svc.compare_structures(CompareStructuresRequest(context=_ref(v1), engine_alternatives=10), ME)
+    assert len(r.candidates) > 5
+    for c in r.candidates:
+        assert "_" not in c.structure.label.split()[0], c.structure.label
+        if c.structure.family == "european_rko":
+            assert c.structure.label.startswith("ERKO") and c.structure.family_name == "ERKO"

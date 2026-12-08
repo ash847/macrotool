@@ -366,7 +366,7 @@ def _evidence(eid="ev-1"):
     return StructureEvidence(
         evidence_id=eid, context_id="ctx-1", context_version=1, pricing_key="k", family="vanilla",
         label="ATMF call", legs=(PricedLeg(role="strike", side="long", ratio=1, option_type="call", strike=5.5,
-                                           vol=0.15, delta=50, read_as="ATMF"),),
+                                           vol_pct=15.0, delta=50, read_as="ATMF"),),
         premium=Money(amount=1, currency="USD"), premium_pct=2.0, is_zero_cost=False,
         notional=Money(amount=100, currency="USD"), notional_basis="fixed_loss", sizing_note="x",
         payoff_summary="x", max_loss=Money(amount=1, currency="USD"), max_loss_basis="contractual",

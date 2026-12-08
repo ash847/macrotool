@@ -1751,13 +1751,13 @@ else:
 
             # Headline row: the few numbers a PM reads first. Everything else is one
             # click away under "More market detail".
-            _tz = (f"{ms.target_z:+.2f}σ ({ms.put_call})" if ms.target_z is not None else "—")
+            _tz = (f"{ms.target_z_spot:+.2f}σ ({ms.put_call})" if ms.target_z_spot is not None else "—")
             _mh = st.container(key="market_headline")     # keyed so look.css can centre it
             h1, h2, h3, h4, h5 = _mh.columns(5)
             h1.metric(UL.label("spot"), f"{ms.spot:.4f}", help=UL.tip("spot"))
             h2.metric(UL.label("forward"), f"{ms.fwd:.4f}", help=UL.tip("forward"))
             h3.metric(UL.label("implied_vol"), f"{ms.vol:.1%}", help=UL.tip("implied_vol"))
-            h4.metric(UL.label("target_distance_fwd"), _tz, help=UL.tip("target_distance_fwd"))
+            h4.metric(UL.label("target_distance_spot"), _tz, help=UL.tip("target_distance_spot"))
             if _kelly_mode:
                 h5.metric(UL.label("bankroll"), fmt_ccy(sizing_capital(), _base_ccy_top),
                           help=UL.tip("bankroll"))

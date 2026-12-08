@@ -27,7 +27,7 @@
     "target_distance_spot": {
       "label": "Target distance from spot",
       "term": "target z (vs spot)",
-      "tip": "The same measure, from today's spot instead of the forward."
+      "tip": "How far your target is from today's spot, in standard deviations of the move over the horizon (σ). The Put/Call tag is the option side your target implies."
     },
     "carry": {
       "label": "Carry (in vols)",

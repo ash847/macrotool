@@ -59,7 +59,7 @@
     },
     {
       "id": "big_move",
-      "comment": "Large expected move (>1.25σ from forward), any carry, any direction. PM style overlays can further tilt this, but the base market state is simply that the trade is positioned for a meaningful displacement.",
+      "comment": "Large expected move (>1.25σ from spot), any carry, any direction. PM style overlays can further tilt this, but the base market state is simply that the trade is positioned for a meaningful displacement.",
       "when": [
         {
           "field": "target_z_abs",
@@ -100,7 +100,7 @@
     },
     {
       "id": "carry_momentum_extended",
-      "comment": "High carry, trading with the carry, targeting a distant level (>1.5σ from forward). The drift is your ally and the target requires a sustained, conviction-driven move. When these moves happen they often overshoot. The dominant paths are a smooth carry-driven advance (CORRECT_PATH) and an extension beyond the target (OVERSHOOT). Wrong-way moves are fighting both the drift and the market's natural tendency.",
+      "comment": "High carry, trading with the carry, targeting a distant level (>1.5σ from spot). The drift is your ally and the target requires a sustained, conviction-driven move. When these moves happen they often overshoot. The dominant paths are a smooth carry-driven advance (CORRECT_PATH) and an extension beyond the target (OVERSHOOT). Wrong-way moves are fighting both the drift and the market's natural tendency.",
       "when": [
         {
           "field": "carry_regime",

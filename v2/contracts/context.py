@@ -129,7 +129,13 @@ class Objectives(Frozen):
     primary_objective: PrimaryObjective = "Balanced"
     structure_constraint: StructureConstraint = "No restriction"
     trade_management: TradeManagement = "Standard hold"
-    tail_constraint: TailConstraint = "none"
+    tail_constraint: TailConstraint = Field(
+        default="none",
+        description="Open-ended loss the PM will not accept. A tail = net short options beyond the last strike, so the "
+                    "loss keeps growing as spot runs that way. none: no restriction; lower_spot: none if spot falls far; "
+                    "higher_spot: none if spot rises far; both: none whichever way spot goes; against_view: none if spot "
+                    "moves far against the view; with_view: none if spot runs far past the view. Seagulls, 1x2s and "
+                    "risk reversals have tails.")
     participate_beyond_target: bool = Field(
         default=False,
         description="True = the PM expects spot may run well past the target and wants to participate: "

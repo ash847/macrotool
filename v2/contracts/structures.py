@@ -145,8 +145,8 @@ class MarketEvidence(EvidenceStamp):
     as_of: date
     spot: float
     forward: float
-    atm_vol: float = Field(description="Annualised decimal, at the view's expiry.")
-    target_distance_sigma: float | None = Field(description="Target vs forward in σ√T. Not a probability.")
+    atm_vol_pct: float = Field(description="ATM implied vol at the view's expiry, in vol points (9.35 = 9.35%).")
+    target_distance_sigma: float | None = Field(description="Target vs spot in σ√T (the basis the engine scores on). Not a probability.")
     carry_alignment: Literal["with", "counter", "none"] = Field(description="Of the view against carry.")
     illustrative: bool
 
@@ -157,7 +157,7 @@ class PricedLeg(Frozen):
     ratio: float
     option_type: Literal["call", "put", "digital_call", "digital_put"]
     strike: float | None
-    vol: float | None = Field(description="Leg vol used (smile), annualised decimal.")
+    vol_pct: float | None = Field(description="Leg vol used (smile), in vol points (9.35 = 9.35%).")
     delta: float | None = Field(description="Inception delta of the leg, in delta points.")
     read_as: str = Field(description="How the input anchor was read, e.g. '5.60 read as a strike'.")
 
@@ -165,7 +165,9 @@ class PricedLeg(Frozen):
 class StructureEvidence(EvidenceStamp):
     """Priced facts for one structure under one context version."""
 
-    family: str
+    family: str = Field(description="Engine family id, for requests. Show the PM family_name, not this.")
+    family_name: str | None = Field(default=None, description="Short desk name (ERKO, Digital, 1x2 spread...). "
+                                    "Use it when naming the structure. An ERKO is never an 'RKO'.")
     label: str
     legs: tuple[PricedLeg, ...]
     barrier: float | None = None
@@ -182,7 +184,9 @@ class StructureEvidence(EvidenceStamp):
     breakevens: tuple[float, ...] = ()
     payoff_at_target_pct: float | None = None
     target_pnl: Money | None = None
-    rr_at_target: float | None = None
+    rr_at_target: float | None = Field(default=None, description=(
+        "Reward:risk at the target, net of premium: (payoff − premium) / premium. "
+        "−1 = pays nothing at the target. None for zero-cost or credit structures."))
     max_loss: Money | None = Field(description="Contractual maximum loss; None when unbounded or unknown.")
     max_loss_basis: Literal["contractual", "unbounded", "unknown"]
     can_lose_beyond_premium: bool | None

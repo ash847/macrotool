@@ -19,10 +19,10 @@ RULES: dict[tuple[str, str], int | str] = {
     ("ResolvedView", "target_level"): LEVEL,
     ("MarketEvidence", "spot"): LEVEL,
     ("MarketEvidence", "forward"): LEVEL,
-    ("MarketEvidence", "atm_vol"): 4,                 # annualised decimal: 0.1435 = 14.35 vol
+    ("MarketEvidence", "atm_vol_pct"): 2,             # vol points: 14.35
     ("MarketEvidence", "target_distance_sigma"): 1,
     ("PricedLeg", "strike"): LEVEL,
-    ("PricedLeg", "vol"): 4,
+    ("PricedLeg", "vol_pct"): 2,
     ("PricedLeg", "delta"): 1,
     ("StructureEvidence", "barrier"): LEVEL,
     ("StructureEvidence", "breakevens"): LEVEL,
@@ -34,10 +34,9 @@ RULES: dict[tuple[str, str], int | str] = {
     ("ScenarioCell", "spot"): LEVEL,
     ("ScenarioCell", "forward"): LEVEL,
     ("ScenarioCell", "time_fraction"): 2,
-    ("ScenarioCell", "vol_shocks"): 4,
+    ("ScenarioCell", "vol_shocks_pct"): 2,
     ("CellPnl", "pct"): 2,
-    ("ContributionShare", "signed_share"): 2,
-    ("CandidateResult", "fit_pct"): 0,
+    ("ContributionShare", "share_pct"): 0,
 }
 
 

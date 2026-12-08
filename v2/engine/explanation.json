@@ -64,10 +64,10 @@
       "false": "The view runs against the carry: holding the position costs it."
     },
     "target_distance": {
-      "_how": "Target's distance from the forward, in standard deviations to expiry (the measure the weighting contexts use). First band it is at or below wins.",
+      "_how": "Target's distance from today's spot, in standard deviations to expiry (the measure the weighting contexts and family scores use). First band it is at or below wins.",
       "bands": [
-        {"max": 0.5, "word": "The target is close to the forward: a small move for this horizon."},
-        {"max": 1.25, "word": "The target is a moderate distance from the forward for this horizon."},
+        {"max": 0.5, "word": "The target is close to spot: a small move for this horizon."},
+        {"max": 1.25, "word": "The target is a moderate distance from spot for this horizon."},
         {"max": 1.5, "word": "The target is a stretch for this horizon."},
         {"max": 1e9, "word": "The target is far for this horizon: it needs a big move."}
       ]
@@ -112,5 +112,38 @@
     "market_behavior": "No market regime in MacroTool matched this view, so every scenario counts the same.",
     "trade_guidance": null
   },
-  "lens_note": "How MacroTool weighs the scenarios for this view. Use it to explain a ranking or a scenario's importance when the PM asks; it never overrides the ranking."
+  "lens_note": "How MacroTool weighs the scenarios for this view. Use it to explain a ranking or a scenario's importance when the PM asks; it never overrides the ranking.",
+
+  "definitions": {
+    "_how": "Plain definitions returned with a result for the terms that result contains, so the host can answer 'what does this mean?' without inventing. Founder confirmed where they sit on 2026-12-08; wording not yet reviewed.",
+    "target_distance_sigma": "Target distance: how far the target is from today's spot, in standard deviations of the move to expiry (implied vol times the square root of the time to expiry). The engine picks its weighting regime and family scores on this number. Not a probability.",
+    "rr_at_target": "Reward:risk at the target, net of premium: what the structure pays if spot finishes at the target, minus the premium, divided by the premium. 3.0 means it makes three times its cost; −1 means it pays nothing at the target. Not shown for zero-cost or credit structures.",
+    "stop": "Stop and loss budget (fixed-loss sizing): the stop is measured from the forward. It sits on the other side of the forward from the target, at the forward-to-target distance divided by the reward:risk. The loss budget is capital times that distance, and each structure is sized so its modelled loss equals the budget.",
+    "vanilla_reference": "Vanilla baseline: the best-scoring single option on the engine's list of strikes (at-the-money-forward out to 10 delta), on the view's side. Shown only if it makes money at the target after its premium. It is the plain benchmark every other structure is compared with.",
+    "contributions": "Helps most / hurts most: the scenarios that add most to, or take most from, the structure's scenario-weighted P&L, as a signed % of its total absolute weighted P&L.",
+    "tails": "A tail is a side where the structure is net short options beyond its last strike, so its loss keeps growing the further spot runs that way. A tail restriction excludes structures with an open-ended loss on that side."
+  },
+  "tail_constraint": {
+    "none": "No restriction on open-ended losses.",
+    "lower_spot": "No open-ended loss if spot falls a long way.",
+    "higher_spot": "No open-ended loss if spot rises a long way.",
+    "both": "No open-ended loss whichever way spot goes.",
+    "against_view": "No open-ended loss if spot moves a long way against the view.",
+    "with_view": "No open-ended loss if spot runs a long way past the view."
+  },
+
+  "family_names": {
+    "_how": "Short desk names for each engine family, used in every label MacroTool returns. The ERKO checks its barrier only at expiry; never call it an RKO (a path-dependent knock-out, a different product).",
+    "vanilla": "Vanilla",
+    "1x1_spread": "1x1 spread",
+    "risk_reversal": "Risk reversal",
+    "seagull": "Seagull",
+    "rko": "RKO",
+    "1x1.5_spread": "1x1.5 spread",
+    "1x2_spread": "1x2 spread",
+    "1x2x1_spread": "1x2x1 butterfly",
+    "european_rko": "ERKO",
+    "european_digital": "Digital",
+    "european_digital_rko": "Digital RKO"
+  }
 }

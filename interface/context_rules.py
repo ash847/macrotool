@@ -508,6 +508,7 @@ def _render_base_priority_conditions(
         T = prev_T
         vol = prev_vol
         target_z = prev_tz
+        target_z_spot = prev_tz   # context selection reads σ from spot
         atmfsratio = prev_atmfs
 
     fired = _simulate_context_fire(contexts, {

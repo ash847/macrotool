@@ -354,12 +354,8 @@ def _fmt(path: str, value: float, pair: str = "") -> str:
     leaf = path.split(".")[-1].split("[")[0]
     if leaf in LEVEL_FIELDS:
         return f"{value:.{level_decimals(pair)}f}"
-    if leaf == "signed_share":
-        return f"{value * 100:.0f}%"
     if leaf.endswith("pct") or leaf in ("pct",):
         return f"{value:.2f}%"
-    if leaf == "atm_vol" or leaf == "vol":
-        return f"{value * 100:.1f}%"
     if leaf == "amount":
         return f"{value:,.0f}"
     if leaf in ("rank",):
@@ -407,7 +403,7 @@ def _brief(trade, market, candidates, exclusions, subject, focus) -> str:
         "",
         f"MARKET EVIDENCE {market.evidence_id}",
     ]
-    for k in ("spot", "forward", "atm_vol", "target_distance_sigma"):
+    for k in ("spot", "forward", "atm_vol_pct", "target_distance_sigma"):
         lines.append(f"  {k} = {getattr(market, k)}")
     lines.append(f"  target_level = {rv.target_level}")
     lines.append(f"  carry_alignment: {market.carry_alignment}")
@@ -430,8 +426,8 @@ def _brief(trade, market, candidates, exclusions, subject, focus) -> str:
                 continue
             if value is not None:
                 lines.append(f"  {path} = {value}")
-        lines.append("  helps most: " + ", ".join(f"{x.scenario} ({x.signed_share:+.0%})" for x in c.contributors))
-        lines.append("  hurts most: " + ", ".join(f"{x.scenario} ({x.signed_share:+.0%})" for x in c.detractors))
+        lines.append("  helps most: " + ", ".join(f"{x.scenario} ({x.share_pct:+.0f}%)" for x in c.contributors))
+        lines.append("  hurts most: " + ", ".join(f"{x.scenario} ({x.share_pct:+.0f}%)" for x in c.detractors))
         lines.append("  P&L by scenario, % of notional (fields pnl_by_cell[<cell>].gain_pct or .loss_pct; "
                      "money: .gain.amount or .loss.amount):")
         lines.append("   " + "; ".join(

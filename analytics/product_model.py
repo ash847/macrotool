@@ -119,6 +119,18 @@ class PricedLeg:
         return self.effective_notional if self.effective_notional is not None else self.leg.signed_notional
 
 
+def net_rr_at_target(payoff_pct: float | None, prem_pct: float, is_zero_cost: bool = False) -> float | None:
+    """Reward:risk at the target, NET of premium: (payoff − premium) / premium.
+
+    None when there is no target payoff, the structure is zero-cost, or the premium
+    is not a debit (a ratio on a non-positive premium is meaningless). A structure
+    that pays nothing at the target returns −1.0 (the whole premium lost).
+    """
+    if payoff_pct is None or is_zero_cost or prem_pct <= 1e-8:
+        return None
+    return (payoff_pct - prem_pct) / prem_pct
+
+
 @dataclass
 class PricedStructure:
     """Valuation/risk output of price(structure, ms). Metrics in base-ccy %, common basis."""

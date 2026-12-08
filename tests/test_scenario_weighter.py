@@ -19,7 +19,7 @@ def _ms(
 ) -> MarketState:
     return MarketState(
         spot=1.0, fwd=1.0, vol=vol, T=T, r_d=0.02, r_f=0.02,
-        c=0.0, carry_regime=carry_regime, target_z=target_z,
+        c=0.0, carry_regime=carry_regime, target_z=target_z, target_z_spot=target_z,  # fwd == spot
         atmfsratio=atmfsratio, put_call=None, with_carry=with_carry,
     )
 

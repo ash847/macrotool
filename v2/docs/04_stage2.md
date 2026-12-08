@@ -62,13 +62,13 @@ Every result records `engine` (a hash of the engine source), `engine_config` (a 
 | Change | Why |
 |---|---|
 | Kelly distribution is `levels` + `probs` (probability mass at each spot level), not bin edges | That is the engine's format; edges would need an interpolation choice nobody made |
-| Scenario cell `vol_shocks` (a tuple) replaces `vol_shift_pts` | The vol cell averages a shock up and a shock down |
+| Scenario cell `vol_shocks` (a tuple) replaces `vol_shift_pts` | The vol cell tries a shock up and a shock down and keeps the worse |
 | `notional`, `premium` and cell `amount` can be empty, with basis `unsized` | A direction-only view has no target, so there is no loss budget to size to |
 | A stated direction conflicts only when the target is on the other side of **spot** | A target between spot and the forward is a normal carry case. It is priced against the forward and flagged `TARGET_BETWEEN_SPOT_AND_FORWARD`, as the agent does |
 
 ## Defaults the service applies (visible as assumptions)
 
-- **Capital:** 1,000,000 of the base currency when none is given. Sizing is linear in capital, so rankings do not change with it.
+- **Capital:** 100,000,000 of the base currency (raised from 1m on 2026-12-08) when none is given. Sizing is linear in capital, so rankings do not change with it.
 - **Loss budget:** a stated loss budget sets the stop exactly (the engine's budget is capital × stop distance). Otherwise the reward:risk of 3 sets it.
 - **Vanilla reference:** the best-scoring vanilla from the engine's curated menu (ATMF to 10Δ), not a fixed ATM option, so the comparison is not against a straw man.
 
