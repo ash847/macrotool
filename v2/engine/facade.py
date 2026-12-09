@@ -299,6 +299,12 @@ class EngineFacade:
                 message=(f"Kelly sizing was chosen but no distribution was stated for {view.pair} "
                          f"expiring {view.expiry:%d-%b-%y}, so the trade is sized to a fixed loss."),
             ))
+        if sources.get("objectives.pay_at_target") == "inferred" and inputs.objectives.pay_at_target:
+            assumptions.append(Assumption(
+                field="objectives.pay_at_target", source="inferred",
+                statement=("Only structures that make money if spot finishes at the target: the PM said the move "
+                           "ends around it. MacroTool's default in that case; the PM can turn it off."),
+            ))
         assumptions.append(Assumption(
             field="risk.sizing_method", source=sources.get("risk.sizing_method", "default"),
             statement=("Sized by fractional Kelly on the stated distribution."

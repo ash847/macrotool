@@ -525,6 +525,7 @@ class MacroToolService:
             sources.update({f"risk.{k}": "host_inline" for k in upd})
             if req.risk.clear_distribution:
                 risk["distribution"] = None
+        notices += _pay_at_target_default(objectives, sources)
         dist = risk.get("distribution")
         if dist and new_view is not None and (dist["pair"], dist["expiry"]) != (new_view.pair, new_view.expiry):
             if req.risk and req.risk.distribution is not None:
@@ -622,6 +623,33 @@ def _idea(facade: EngineFacade, inputs: AnalysisInputs) -> str | None:
     except Unsupported:
         view = inputs.view
         return view.stated_direction or getattr(view.target, "direction", None) if view else None
+
+
+_STATED = {"pm_confirmed", "pm_stated_in_brief", "host_inline", "client_profile"}
+
+
+def _pay_at_target_default(objectives: dict, sources: dict) -> list[Notice]:
+    """'It stops at the target' → must pay at the target (founder, 2026-12-09).
+
+    When the PM has said the move ends around the target (participate_beyond_target stated false, e.g. the
+    overshoot question answered 'the target is sufficiently aggressive') and nobody has said whether the trade must
+    pay at the target, it must: recommending packages that pay nothing at the level the PM thinks spot stops at
+    missed the point in testing (USDBRL 5.60: the top four paid nothing at 5.60). Marked 'inferred' so the client
+    says so; the PM's own answer always wins, and the default is withdrawn if its reason goes away."""
+    stops_there = (sources.get("objectives.participate_beyond_target") in _STATED
+                   and not objectives.get("participate_beyond_target"))
+    pay_source = sources.get("objectives.pay_at_target")
+    if stops_there and pay_source is None:
+        objectives["pay_at_target"] = True
+        sources["objectives.pay_at_target"] = "inferred"
+        return [Notice(code="PAY_AT_TARGET_DEFAULT", severity="info", message=(
+            "The PM said the move ends around the target, so MacroTool only recommends structures that make money "
+            "if spot finishes at the target. Tell the PM; if they don't need that, send objectives.pay_at_target "
+            "false."))]
+    if pay_source == "inferred" and not stops_there:
+        objectives["pay_at_target"] = False
+        del sources["objectives.pay_at_target"]
+    return []
 
 
 def _summary(trade: ResolvedTrade) -> str:

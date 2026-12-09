@@ -1,5 +1,6 @@
 <!-- DRAFT for founder review (2026-12-09). Not yet wired: guidance.md and the field descriptions will be generated
-     from this file once it is approved. Evidence for every "importance" line: v2/docs/information_model_evidence.md -->
+     from this file once it is approved. Evidence for every "importance" line: v2/docs/information_model_evidence.md
+     Updated 2026-12-09 with the findings from eight practice conversations (same evidence file). -->
 
 # What MacroTool needs to know
 
@@ -8,8 +9,11 @@ MacroTool recommends FX option packages for a PM's view and sizes them. You hold
 ## How to use this
 
 - **Three things are required: the pair, the expiry and the target.** Nothing runs without them. Everything else is optional: MacroTool uses a stated default and says so. Reward to risk and size (items 9 and 10) are defaults MacroTool sets: state them, don't ask about them.
-- **You decide what else to ask, and when.** Use the PM's tone and patience. A PM who wants a quick look gets one; ask the high-importance questions when the answer is likely to change what you'd show them. You can show results first and refine.
-- **Don't invent preferences.** Send what the PM said. If you read a preference from looser words ("keep it clean" → no open-ended loss), confirm it with the PM in your reply.
+- **You decide what else to ask, and when.** Use the PM's tone and patience. A PM who wants a quick look gets one; ask the high-importance questions when the answer is likely to change what you'd show them. Show results first, then ask the questions that could change them: PMs answer just as readily once they can see what is at stake.
+- **Ask only what could change the answer, and say how.** "If you'd rather not be capped, only the plain option remains" is a better question than a bare "do you want upside past the target?".
+- **Don't invent preferences.** Send what the PM said. If you read a preference from looser words ("nothing that can blow up on me" → no open-ended loss either way), confirm it with the PM in your reply. Send only that reading: "keep it clean" is about open-ended loss, not a separate objective (item 11).
+- **An answer that matches the default changes nothing.** Say so, and don't re-run.
+- **When the PM leaves a choice to you** ("use your judgment"), you may set it. Say it is your call, not theirs, and keep saying so while it applies, so they can undo it.
 - **Tell the PM what was assumed.** Every result lists the assumptions MacroTool made. Mention the ones that matter for what you are showing.
 - **Don't ask about the items marked "not used yet".** They don't change the recommendation today.
 
@@ -25,7 +29,7 @@ MacroTool recommends FX option packages for a PM's view and sizes them. You hold
 ### 2. The expiry
 - **What we want to know:** when the view should have played out: a date or a tenor.
 - **Why it matters:** sets the time the packages have to work, and so their cost and the size of the move they need.
-- **How PMs say it:** "by March", "3 months", "year-end", "into the election". Turn a named event into a date and say which date you used. A month or season alone ("mid-March", "Q1") is not a date: ask which date, suggesting one.
+- **How PMs say it:** "by March", "3 months", "year-end", "into the election". Turn a named event into a date and say which date you used. A month or season alone ("mid-March", "the March expiry", "Q1") is not a date: ask which date, suggesting one (for example the IMM date). Don't price until the PM confirms: a guessed date costs a full re-run when they correct it.
 - **Dates:** a tenor counts from today, not from the date of the market data ("6m" on 9 Dec 2026 is 9 Jun 2027). "By March" means the next March after today. The market data date only says how old the prices are.
 - **If you don't know:** MacroTool can't run.
 - **Sent as:** `view_change.expiry` (a date) or `view_change.tenor` ("3m", "6m", "1y"; MacroTool counts it from today).
@@ -42,15 +46,16 @@ MacroTool recommends FX option packages for a PM's view and sizes them. You hold
 ### 4. Upside beyond the target
 - **What we want to know:** if spot runs well past the target, does the PM want to keep making money?
 - **Why it matters:** most of the packages that look best at the target give up gains beyond it: they cap the payout, or stop paying once spot passes a level. If the PM wants to keep earning past the target, only plain options remain: simple and open-ended, but usually more expensive.
-- **How PMs say it:** "it could overshoot", "I don't want to be capped", "if it goes, it really goes".
+- **How PMs say it:** "it could overshoot", "I don't want to be capped", "if it goes, it really goes", "I want to keep making money if it runs through". The other way: "that's roughly where it stops", "upside past there is nice to have, not essential" — both mean no, which is the default.
 - **If you don't know:** packages that cap or stop paying past the target are allowed. The target is treated as roughly where the move ends.
+- **If the PM says no** (the move stops there): MacroTool also requires the trade to pay at the target (item 8), unless the PM has said it needn't. Tell the PM.
 - **Importance:** high. It usually changes the top recommendation, and leaves only plain options.
 - **Sent as:** `objectives.participate_beyond_target`.
 
 ### 5. Open-ended loss
 - **What we want to know:** can the PM hold a position that loses more than the premium paid if spot runs far one way, and if not, on which side?
 - **Why it matters:** some of the cheapest, best-paying packages are cheap because they sell options beyond the target or against the view. If spot runs that way, the loss keeps growing. Ruling that out moves the recommendation to packages where the most the PM can lose is the premium. Those usually cost more and pay less at the target. In MacroTool's test trades, half the top recommendations made with no restriction carried this kind of risk.
-- **How PMs say it:** "no tail either way", "no naked shorts", "nothing that can blow up" (both sides); "fine if I'm wrong, just not unlimited" (against the view); "no downside tail" or "no topside tail" (one side).
+- **How PMs say it:** "no tail either way", "no naked shorts", "losing what I pay is fine, but nothing open-ended" (both sides); "fine if I'm wrong, just not unlimited" (against the view); "no downside tail" or "no topside tail", "open-ended is fine if it rises, never if it falls" (one side). "Nothing that can blow up on me" usually means both sides: confirm it, naming the side the PM's view points to, as in "no open-ended loss whichever way spot goes, or only if you're wrong?".
 - **If you don't know:** all packages are considered. Any that can lose more than the premium is flagged.
 - **Importance:** high when ruled out on both sides or against the view. It often changes the top recommendation. Lower for one specific side, which only matters when the best packages carry their risk on that side.
 - **Sent as:** `objectives.tail_constraint`.
@@ -76,8 +81,8 @@ MacroTool recommends FX option packages for a PM's view and sizes them. You hold
 ### 8. Paying at the target itself
 - **What we want to know:** must the trade make money if spot finishes exactly at the target?
 - **Why it matters:** some packages pay best beyond the target, or only once spot is clearly through it. If the PM needs the exact target to pay, those drop out. It sometimes changes the top recommendation and often changes the next few.
-- **How PMs say it:** "it has to work if it lands there", "my target is precise".
-- **If you don't know:** packages are chosen to make money near the target and across nearby outcomes; some may not pay at the exact level.
+- **How PMs say it:** "it has to work if it lands there", "my target is precise". "That's where I think it stops" answers item 4, and turns this on too: a PM who thinks spot stops at the target wants to be paid there.
+- **If you don't know:** if the PM has said the move stops at the target (item 4), the trade must pay there: MacroTool sets this itself and says so, and the PM can turn it off. Otherwise packages are chosen to make money near the target and across nearby outcomes, and some may not pay at the exact level. On some trades every one of the top four pays nothing at the target itself; say so when that happens.
 - **Importance:** medium.
 - **Sent as:** `objectives.pay_at_target`.
 
@@ -95,7 +100,7 @@ MacroTool recommends FX option packages for a PM's view and sizes them. You hold
 - **What it is:** every package is sized as if the PM were running a 100m linear position in the pair's base currency: each one risks what a forward of that size would lose at the stop. 100m is MacroTool's default.
 - **Why it matters:** every amount (notional, premium, P&L) scales with it. The recommendation itself does not change.
 - **Say it every time:** in your first reply that shows results, give the size alongside the ratio (item 9), and say both are MacroTool's defaults that the PM can change. Results carry it in `sizing_basis.capital` and `capital_source`.
-- **Change it only when the PM gives one:** "on 50m", "100m linear equivalent", "the fund is 200m". Don't ask for it.
+- **Change it only when the PM gives one:** "on 50m", "I run 50m EUR", "100m linear equivalent", "the fund is 200m". It may be in either currency of the pair. Don't ask for it.
 - **Importance:** low.
 - **Sent as:** `risk.capital`.
 
@@ -104,7 +109,7 @@ MacroTool recommends FX option packages for a PM's view and sizes them. You hold
 These are recorded if the PM mentions them, but they don't change the recommendation today.
 
 ### 11. What the PM optimises for
-Keeping cost low, holding up if the move is slow or choppy, keeping risk clean. **Not used yet.** If the PM is cost-sensitive, say which packages are cheapest from the results instead.
+Keeping cost low, holding up if the move is slow or choppy, keeping risk clean. **Not used yet.** If the PM is cost-sensitive, say which packages are cheapest from the results instead. Don't send it from loose words either: "keep it clean" is about open-ended loss (item 5).
 *Sent as:* `objectives.primary_objective`.
 
 ### 12. How the trade will be run
@@ -116,5 +121,5 @@ Early move, steady, late, choppy. **Not used yet.** Results already show how eac
 *Sent as:* `view_change.expected_path`.
 
 ### 14. Conviction
-**Not used yet.** For sizing by conviction, see item 8.
+**Not used yet.** For sizing by conviction, see item 7.
 *Sent as:* `view_change.conviction`.

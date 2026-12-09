@@ -108,3 +108,70 @@ def test_a_switched_off_family_is_reported_as_not_offered(market):
             context=ContextRef(context_id=r.context_id, version=r.context_version), engine_alternatives=4), ME)
         rr = [e for e in out.exclusions if e.family == "risk_reversal"]
         assert rr and rr[0].reason_code == "family_disabled" and "Not offered" in rr[0].reason
+
+
+# --- 'It stops at the target' → must pay at the target (founder, 2026-12-09) ---------------------------------
+
+
+def _stops_there(market, **objectives):
+    svc = MacroToolService(market, LocalConfigProvider(), elicitation_rules=NO_QUESTIONS)
+    r = svc.prepare_analysis(PrepareAnalysisRequest(
+        view_change=ViewUpdate(pair="USDBRL", expiry=FEB, target=TargetLevel(level=5.60)),
+        objectives=ObjectivesUpdate(**objectives)), ME)
+    return svc, r
+
+
+def _held(svc, r):
+    return svc.store.get_context(r.context_id, r.context_version, ME)
+
+
+def test_saying_the_move_stops_at_the_target_turns_on_pay_at_target(market):
+    svc, r = _stops_there(market, participate_beyond_target=False)
+    ctx = _held(svc, r)
+    assert ctx.inputs.objectives.pay_at_target is True
+    assert ctx.field_sources["objectives.pay_at_target"] == "inferred"
+    assert any(n.code == "PAY_AT_TARGET_DEFAULT" for n in r.notices)
+    assert "must make money at the target itself" in r.context_summary
+    out = svc.compare_structures(CompareStructuresRequest(
+        context=ContextRef(context_id=r.context_id, version=r.context_version), engine_alternatives=4), ME)
+    assert out.candidates and all(c.structure.target_pnl.amount > 0 for c in out.candidates)
+    assert any(a.field == "objectives.pay_at_target" and a.source == "inferred" for a in out.assumptions)
+
+
+def test_the_pms_own_answer_wins(market):
+    svc, r = _stops_there(market, participate_beyond_target=False, pay_at_target=False)
+    ctx = _held(svc, r)
+    assert ctx.inputs.objectives.pay_at_target is False
+    assert not any(n.code == "PAY_AT_TARGET_DEFAULT" for n in r.notices)
+
+
+def test_silence_on_the_overshoot_changes_nothing(market):
+    # Not saying anything about the overshoot is not "it stops there": the old default stands.
+    svc, r, _ = _ctx(market, None)
+    assert _held(svc, r).inputs.objectives.pay_at_target is False
+
+
+def test_the_default_goes_when_its_reason_does(market):
+    svc, r = _stops_there(market, participate_beyond_target=False)
+    r2 = svc.prepare_analysis(PrepareAnalysisRequest(
+        context=ContextRef(context_id=r.context_id, version=r.context_version),
+        objectives=ObjectivesUpdate(participate_beyond_target=True)), ME)
+    ctx = _held(svc, r2)
+    assert ctx.inputs.objectives.pay_at_target is False
+    assert "objectives.pay_at_target" not in ctx.field_sources
+
+
+def test_the_overshoot_answer_sets_it_too(market):
+    # Answering MacroTool's own question "the target is sufficiently aggressive" is the PM saying it stops there.
+    from v2.private.elicitation import load_rules
+    svc = MacroToolService(market, LocalConfigProvider(), elicitation_rules=load_rules())
+    r = svc.prepare_analysis(PrepareAnalysisRequest(
+        view_change=ViewUpdate(pair="USDBRL", expiry=FEB, target=TargetLevel(level=5.60))), ME)
+    assert any(q.question_id == "q-overshoot" for q in r.questions), [q.question_id for q in r.questions]
+    r2 = svc.prepare_analysis(PrepareAnalysisRequest(
+        context=ContextRef(context_id=r.context_id, version=r.context_version),
+        answers=[{"question_id": "q-overshoot", "option_id": "target_aggressive"}]), ME)
+    ctx = _held(svc, r2)
+    assert ctx.inputs.objectives.pay_at_target is True
+    assert ctx.field_sources["objectives.pay_at_target"] == "inferred"
+    assert not any(q.question_id == "q-target-precision" for q in r2.questions)

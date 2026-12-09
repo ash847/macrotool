@@ -109,3 +109,11 @@ def test_guidance_maps_the_pms_words_to_inputs():
                    "objectives.participate_beyond_target", "objectives.pay_at_target", "option_id",
                    "risk.capital", "no premium-budget input"):
         assert needle in text, needle
+
+
+def test_guidance_fills_an_open_strike_from_macrotool():
+    # Founder 2026-12-09 (information-model question 8): an open strike comes from MacroTool's best construction.
+    from v2.mcp_adapter.server import GUIDANCE_PATH
+    text = GUIDANCE_PATH.read_text(encoding="utf-8")
+    assert "use MacroTool's strike, never one of your own" in text
+    assert "Don't choose strikes yourself" not in text
