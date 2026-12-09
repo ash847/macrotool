@@ -68,7 +68,7 @@ Every result records `engine` (a hash of the engine source), `engine_config` (a 
 
 ## Defaults the service applies (visible as assumptions)
 
-- **Capital:** 100,000,000 of the base currency (raised from 1m on 2026-12-08) when none is given. Sizing is linear in capital, so rankings do not change with it.
+- **Capital:** 100,000,000 of the base currency (raised from 1m on 2026-12-08) when none is given. Sizing is linear in capital, so rankings do not change with it. Every result carries `sizing_basis` (capital, stated or default, the method applied, the loss budget, and a one-line statement), and the context summary names the capital. A stated capital stays with the context and any context derived from it; given in the quote currency (or one a snapshot pair links to the base), it is converted at snapshot spot.
 - **Loss budget:** a stated loss budget sets the stop exactly (the engine's budget is capital × stop distance). Otherwise the reward:risk of 3 sets it.
 - **Vanilla reference:** the best-scoring vanilla from the engine's curated menu (ATMF to 10Δ), not a fixed ATM option, so the comparison is not against a straw man.
 

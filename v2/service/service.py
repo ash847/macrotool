@@ -217,7 +217,7 @@ class MacroToolService:
             return PriceStructureResult(
                 request_id=request_id, status="complete", versions=self._versions(bundle),
                 assumptions=tuple(trade.assumptions), notices=(*trade.notices, *notices),
-                resolved_view=trade.resolved_view, market=facade.market_evidence(trade, stamp),
+                resolved_view=trade.resolved_view, sizing_basis=facade.sizing_basis(trade), market=facade.market_evidence(trade, stamp),
                 evidence=evidence, definitions=_price_definitions(trade, evidence, notices),
                 **self._ctx_fields(ctx, stamp),
             )
@@ -256,7 +256,7 @@ class MacroToolService:
             return CompareStructuresResult(
                 request_id=request_id, status="partial" if failed_request else "complete",
                 versions=self._versions(bundle), assumptions=tuple(trade.assumptions),
-                notices=(*trade.notices, *notices), resolved_view=trade.resolved_view,
+                notices=(*trade.notices, *notices), resolved_view=trade.resolved_view, sizing_basis=facade.sizing_basis(trade),
                 market=facade.market_evidence(trade, stamp), scenarios=scenarios,
                 scenario_lens=facade.scenario_lens(trade), candidates=tuple(candidates), exclusions=tuple(exclusions), alternatives_basis=basis,
                 definitions=_compare_definitions(trade, candidates, exclusions, notices),
@@ -315,7 +315,7 @@ class MacroToolService:
             return AssessTradeResult(
                 request_id=request_id, status="partial" if outcome.partial else "complete",
                 versions=self._versions(bundle, models), assumptions=tuple(trade.assumptions),
-                notices=(*trade.notices, *outcome.notices), resolved_view=trade.resolved_view,
+                notices=(*trade.notices, *outcome.notices), resolved_view=trade.resolved_view, sizing_basis=facade.sizing_basis(trade),
                 market=facade.market_evidence(trade, stamp), assessment_id=self._new_id("as"),
                 assessment_key=key, points=tuple(outcome.points), evidence=tuple(outcome.evidence),
                 disagrees_with_ranking=outcome.disagrees_with_ranking, budget=outcome.budget,
@@ -417,7 +417,7 @@ class MacroToolService:
             status="needs_input" if blocking else "complete", readiness=readiness,
             questions=tuple(q.for_host() for q in questions), unresolved=tuple(q.reason for q in questions),
             assumptions=tuple(trade.assumptions), safe_defaults=defaults,
-            notices=(*notices, *trade.notices), resolved_view=trade.resolved_view,
+            notices=(*notices, *trade.notices), resolved_view=trade.resolved_view, sizing_basis=facade.sizing_basis(trade),
             market=facade.market_evidence(trade, stamp), context_summary=_summary(trade), **common,
         )
 
@@ -616,7 +616,9 @@ def _summary(trade: ResolvedTrade) -> str:
             f"structures: {obj.structure_constraint.lower()}; {tails[obj.tail_constraint]}; "
             + ("must keep paying if spot runs past the target; " if obj.participate_beyond_target else "")
             + ("must make money at the target itself; " if obj.pay_at_target else "")
-            + f"management: {obj.trade_management.lower()}. Sized to {sizing}.")
+            + f"management: {obj.trade_management.lower()}. Sized to {sizing}, on capital of "
+            + f"{trade.capital:,.0f} {trade.base_ccy}"
+            + (" (the default; give yours to change it)." if trade.capital_source == "default" else "."))
 
 
 # --- mismatch helpers ---------------------------------------------------------------

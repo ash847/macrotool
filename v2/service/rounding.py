@@ -24,6 +24,7 @@ RULES: dict[tuple[str, str], int | str] = {
     ("PricedLeg", "strike"): LEVEL,
     ("PricedLeg", "vol_pct"): 2,
     ("PricedLeg", "delta"): 1,
+    ("PricedLeg", "premium_pct"): 4,              # as the structure premium
     ("StructureEvidence", "barrier"): LEVEL,
     ("StructureEvidence", "breakevens"): LEVEL,
     ("StructureEvidence", "premium_pct"): 4,      # desks quote premium to 4 dp; 2 dp misstates the amount

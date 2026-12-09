@@ -373,3 +373,66 @@ def test_the_digital_menu_offers_six_premiums(svc):
     labels = {c.structure.label for c in r.candidates}
     assert labels and labels <= {f"Digital ~{n}% prem" for n in (5, 10, 15, 20, 25, 30)}
     assert len(labels) == 5
+
+
+# --- capital in the conversation, and the per-leg breakdown (founder, 2026-12-08) ------------------------
+
+
+def test_default_capital_is_explicit_on_every_result(svc):
+    v1 = _brl(svc)
+    assert v1.sizing_basis.capital == Money(amount=100_000_000, currency="USD")
+    assert v1.sizing_basis.capital_source == "default" and "default" in v1.sizing_basis.statement
+    assert "100,000,000 USD" in v1.context_summary and "default" in v1.context_summary
+    r = svc.compare_structures(CompareStructuresRequest(context=_ref(v1)), ME)
+    assert r.sizing_basis.capital_source == "default" and r.sizing_basis.loss_budget is not None
+    assert r.sizing_basis.method == "fixed_loss"
+
+
+def test_stated_capital_stays_with_the_conversation_across_a_new_pair(svc):
+    v1 = _brl(svc, risk=RiskUpdate(capital=Money(amount=50_000_000, currency="USD")))
+    assert v1.sizing_basis.capital_source == "stated"
+    assert v1.sizing_basis.capital == Money(amount=50_000_000, currency="USD")
+    assert any(a.field == "risk.capital" and "50,000,000 USD" in a.statement for a in v1.assumptions)
+    # A new pair derives a new context that keeps the risk inputs; USD is EURUSD's quote currency.
+    v2 = svc.prepare_analysis(PrepareAnalysisRequest(context=_ref(v1), view_change=ViewUpdate(
+        pair="EURUSD", target=TargetLevel(level=1.20))), ME)
+    assert v2.new_context and v2.sizing_basis.capital_source == "stated"
+    assert v2.sizing_basis.capital.currency == "EUR"
+    assert v2.sizing_basis.capital_as_given == Money(amount=50_000_000, currency="USD")
+    assert "converted at spot" in v2.sizing_basis.statement
+
+
+def test_capital_in_a_currency_the_snapshot_cannot_convert_is_refused(svc):
+    r = svc.prepare_analysis(PrepareAnalysisRequest(
+        view_change=ViewUpdate(pair="EURPLN", expiry=FEB, target=TargetLevel(level=4.10)),
+        risk=RiskUpdate(capital=Money(amount=5_000_000_000, currency="JPY"))), ME)
+    assert r.readiness == "unsupported"
+    assert any(n.code == "CAPITAL_CURRENCY" for n in r.notices)
+
+
+def test_legs_carry_delta_and_premium_that_add_up(svc):
+    v1 = _brl(svc)
+    r = svc.compare_structures(CompareStructuresRequest(context=_ref(v1), engine_alternatives=10, per_family=2), ME)
+    seen = set()
+    for c in r.candidates:
+        ev = c.structure
+        if ev.family == "european_rko":
+            assert all(l.premium_pct is None and l.delta is None for l in ev.legs)
+            continue
+        assert abs(sum(l.premium_pct for l in ev.legs) - ev.premium_pct) < 2e-4, ev.label
+        for l in ev.legs:
+            assert l.premium is not None and (l.premium.amount > 0) == (l.premium_pct > 0)
+            if l.option_type.startswith("digital"):
+                assert l.delta is None
+            else:
+                assert 0 < l.delta < 100 and l.vol_pct is not None
+                assert (l.premium_pct > 0) == (l.side == "long")
+        seen.add(ev.family)
+    assert {"1x2_spread", "seagull"} <= seen
+
+
+def test_a_delta_anchored_leg_reports_its_own_delta(svc):
+    v1 = _brl(svc)
+    r = svc.price_structure(PriceStructureRequest(
+        context=_ref(v1), structure=StructureSpec(grammar="25d vs 15d 1x2")), ME)
+    assert [l.delta for l in r.evidence.legs] == [25.0, 15.0]

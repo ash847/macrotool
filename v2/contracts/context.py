@@ -176,7 +176,11 @@ class StatedDistribution(Frozen):
 
 class RiskAssumptions(Frozen):
     sizing_method: SizingMethod = "fixed_loss"
-    capital: Money | None = Field(default=None, description="Bankroll W for Kelly.")
+    capital: Money | None = Field(default=None, description=(
+        "The PM's capital (bankroll W). Sizes every structure under both methods: the fixed-loss budget is "
+        "capital × stop distance, and Kelly sizes on it. Set it once; it stays with the context (and any "
+        "context derived from it) until changed. Either currency of the pair, or one the snapshot can "
+        "convert. None = the default, 100,000,000 of the base currency."))
     loss_budget: Money | None = Field(default=None, description="Fixed-loss budget, when the PM gives one.")
     target_rr: float = Field(default=3.0, gt=0, description="Reward:risk used to derive the reference budget.")
     kelly_lambda: float = Field(default=0.5, gt=0, le=1)
@@ -238,7 +242,7 @@ class ObjectivesUpdate(Frozen):
 
 class RiskUpdate(Frozen):
     sizing_method: SizingMethod | None = None
-    capital: Money | None = None
+    capital: Money | None = Field(default=None, description="The PM's capital; see RiskAssumptions.capital.")
     loss_budget: Money | None = None
     target_rr: float | None = Field(default=None, gt=0)
     kelly_lambda: float | None = Field(default=None, gt=0, le=1)

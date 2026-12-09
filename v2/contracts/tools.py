@@ -67,9 +67,25 @@ class _TradeSelector(Frozen):
         return self
 
 
+class SizingBasis(Frozen):
+    """The capital and budget every amount in this result is sized on. State it whenever you quote an amount."""
+
+    capital: Money = Field(description="Capital in the pair's base currency, as used for sizing.")
+    capital_source: Literal["stated", "default"] = Field(
+        description="'default' = the PM has not given a capital; say so and that they can give theirs.")
+    capital_as_given: Money | None = Field(
+        default=None, description="The PM's capital in the currency they gave it, when that is not the base currency.")
+    method: Literal["fixed_loss", "kelly"] = Field(description="The sizing method actually applied.")
+    loss_budget: Money | None = Field(
+        default=None, description="Fixed-loss budget each structure is sized to. None under Kelly or with no target.")
+    statement: str = Field(description="One line for the PM, e.g. 'Sized on capital of 100,000,000 USD (default)…'.")
+
+
 class _AnalysisResult(ResultEnvelope):
     resolved_view: ResolvedView | None = None
     market: MarketEvidence | None = None
+    sizing_basis: SizingBasis | None = Field(
+        default=None, description="The capital (stated or default) and budget behind every amount in this result.")
 
 
 # --- prepare_analysis --------------------------------------------------------

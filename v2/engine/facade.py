@@ -45,6 +45,7 @@ from v2.contracts.tools import (
     ScenarioCell,
     ScenarioLens,
     ScenarioSet,
+    SizingBasis,
 )
 from v2.engine.market import MarketData, engine_version
 from v2.engine.structures import ReadStructure, StructureNotSupported, read_structure
@@ -76,6 +77,7 @@ class ResolvedTrade:
     trade_view: object            # knowledge_engine.models.TradeView
     setup: object                 # standard_pack.MarketSetup
     capital: float
+    capital_source: str           # "stated" | "default"
     target_rr: float
     budget: object | None         # standard_pack.LossBudget
     sizing_spec: object | None
@@ -240,31 +242,34 @@ class EngineFacade:
 
         risk = inputs.risk
         if risk.capital is not None:
-            if risk.capital.currency != base:
-                raise Unsupported("CAPITAL_CURRENCY", f"Give capital in {base}, the pair's base currency.")
-            capital = risk.capital.amount
+            capital, via = self._in_base(risk.capital, view.pair, "CAPITAL_CURRENCY", "capital")
+            capital_source = "stated"
+            assumptions.append(Assumption(
+                field="risk.capital", source=sources.get("risk.capital", "host_inline"),
+                statement=f"Capital: {capital:,.0f} {base}{via}, as the PM gave it.",
+            ))
         else:
-            capital = DEFAULT_CAPITAL
+            capital, capital_source = DEFAULT_CAPITAL, "default"
             assumptions.append(Assumption(
                 field="risk.capital", source="default",
-                statement=f"No capital given: amounts are per {capital:,.0f} {base} of capital.",
+                statement=(f"Capital: {capital:,.0f} {base}, the default (the PM has not given one). "
+                           f"Every amount scales with it; the ranking does not."),
             ))
 
         target_rr = risk.target_rr
         if risk.loss_budget is not None:
-            if risk.loss_budget.currency != base:
-                raise Unsupported("LOSS_BUDGET_CURRENCY", f"Give the loss budget in {base}.")
+            loss_budget_amount, _ = self._in_base(risk.loss_budget, view.pair, "LOSS_BUDGET_CURRENCY", "loss budget")
             if not magnitude:
                 notices.append(Notice(code="LOSS_BUDGET_NEEDS_TARGET", severity="warning",
                                       message="A loss budget needs a target level away from the forward; ignored."))
             else:
                 # The engine's budget is capital × stop distance and stop = move / R:R,
                 # so a stated budget fixes the R:R exactly.
-                target_rr = (magnitude / 100.0) * capital / risk.loss_budget.amount
+                target_rr = (magnitude / 100.0) * capital / loss_budget_amount
                 assumptions.append(Assumption(
                     field="risk.loss_budget", source=sources.get("risk.loss_budget", "host_inline"),
                     statement=(f"Each structure is sized so its modelled loss at the stop is "
-                               f"{risk.loss_budget.amount:,.0f} {base}."),
+                               f"{loss_budget_amount:,.0f} {base}."),
                 ))
         else:
             assumptions.append(Assumption(
@@ -318,9 +323,51 @@ class EngineFacade:
                                   message=f"Market data is an illustrative snapshot dated {as_of}, not live prices."))
         return ResolvedTrade(
             inputs=inputs, pair=view.pair, base_ccy=base, trade_view=trade_view, setup=setup,
-            capital=capital, target_rr=target_rr, budget=budget, sizing_spec=sizing_spec,
+            capital=capital, capital_source=capital_source, target_rr=target_rr, budget=budget,
+            sizing_spec=sizing_spec,
             kelly_fallback=kelly_fallback, frame=frame, resolved_view=resolved_view,
             market_fields=market_fields, assumptions=assumptions, notices=notices,
+        )
+
+    def _in_base(self, money: Money, pair: str, code: str, what: str) -> tuple[float, str]:
+        """An amount in the pair's base currency, converted at snapshot spot when the PM gave another
+        currency: the pair's quote currency directly, anything else through a snapshot pair that links it
+        to the base. Returns (amount, wording of the conversion, '' when none)."""
+        base, quote = pair[:3], pair[3:]
+        if money.currency == base:
+            return money.amount, ""
+        snap = self.market.snapshot.currencies
+        for p in snap:
+            ccy = self.market.snapshot.get(p)
+            if p == base + money.currency:          # BASExxx quotes xxx per base
+                amount, rate = money.amount / ccy.spot, f"{p} {ccy.spot:g}"
+            elif p == money.currency + base:        # xxxBASE quotes base per xxx
+                amount, rate = money.amount * ccy.spot, f"{p} {ccy.spot:g}"
+            else:
+                continue
+            return amount, f" ({money.amount:,.0f} {money.currency} at {rate})"
+        raise Unsupported(code, f"Give the {what} in {base} or {quote}; {money.currency} cannot be converted "
+                                f"with this market snapshot.")
+
+    def sizing_basis(self, trade: ResolvedTrade) -> SizingBasis:
+        base, risk = trade.base_ccy, trade.inputs.risk
+        capital = Money(amount=trade.capital, currency=base)
+        given = risk.capital if risk.capital is not None and risk.capital.currency != base else None
+        method = "kelly" if trade.sizing_spec is not None else "fixed_loss"
+        budget = (Money(amount=trade.budget.loss_budget, currency=base)
+                  if method == "fixed_loss" and trade.budget is not None else None)
+        cap_words = f"{trade.capital:,.0f} {base}" + (
+            f" ({given.amount:,.0f} {given.currency} converted at spot)" if given else "") + (
+            " (default: the PM has not given a capital)" if trade.capital_source == "default" else "")
+        if method == "kelly":
+            how = f"fractional Kelly (λ {risk.kelly_lambda:g}) on the stated distribution"
+        elif budget is not None:
+            how = f"a loss budget of {budget.amount:,.0f} {base} per structure"
+        else:
+            how = "no loss budget (no target away from the forward), so structures are unsized"
+        return SizingBasis(
+            capital=capital, capital_source=trade.capital_source, capital_as_given=given, method=method,
+            loss_budget=budget, statement=f"Sized on capital of {cap_words}: {how}.",
         )
 
     def market_evidence(self, trade: ResolvedTrade, stamp: Stamp) -> MarketEvidence:
@@ -709,7 +756,7 @@ class EngineFacade:
         from knowledge_engine.payoff_profile import payoff_profile, render_payoff
 
         v, n, base = s.variant, s.notional, trade.base_ccy
-        legs = _legs(s, trade.is_call)
+        legs = _legs(s, trade.is_call, trade.setup.market_state, base)
 
         def money(pct_fraction):
             return None if (n is None or pct_fraction is None) else Money(amount=pct_fraction * n, currency=base)
@@ -918,10 +965,21 @@ def _sizing_note(s: _Scored, trade: ResolvedTrade) -> str:
     return note
 
 
-def _legs(s: _Scored, is_call: bool) -> tuple[PricedLeg, ...]:
-    v, roles = s.variant, s.roles
+def _legs(s: _Scored, is_call: bool, ms, base: str) -> tuple[PricedLeg, ...]:
+    """Each leg as the PM would see it on a ticket: strike, vol, delta and its part of the premium.
+
+    Leg premium = signed notional × Black-76 unit premium ÷ spot, the same base-currency basis as the
+    structure's premium (see CLAUDE.md "Premium basis"), so the legs add up to the net premium. Delta is
+    the forward delta of one unit at the leg's smile vol, unsigned in delta points, as a desk quotes it."""
+    from pricing.black_scholes import strike_to_delta
+
+    v, roles, n = s.variant, s.roles, s.notional
     priced = getattr(s.legs_struct, "priced_legs", None) or []
     req_legs = s.read.request.legs if s.read else ()
+
+    def money(pct):
+        return None if (n is None or pct is None) else Money(amount=pct / 100.0 * n, currency=base)
+
     out = []
     if priced:
         for i, pl in enumerate(priced):
@@ -931,21 +989,28 @@ def _legs(s: _Scored, is_call: bool) -> tuple[PricedLeg, ...]:
             read_as = s.read_as[i] if i < len(s.read_as) else "derived: twice the short strike minus the long"
             if s.family == "seagull" and role == "wing":
                 read_as += " (wing ratio solved)"
-            anchor = req_legs[i] if i < len(req_legs) else None
+            delta = None
+            if not digital and pl.vol and ms.T > 0:
+                call_d, put_d = strike_to_delta(pl.strike, ms.fwd, ms.T, pl.vol)
+                delta = abs(call_d if right == "call" else put_d) * 100.0
+            prem_pct = pl.notional * pl.unit_premium / ms.spot * 100.0
             out.append(PricedLeg(
                 role=role, side="long" if pl.notional > 0 else "short", ratio=abs(pl.notional),
-                option_type=f"digital_{right}" if digital else right, strike=pl.strike, vol_pct=None if pl.vol is None else pl.vol * 100.0,
-                delta=anchor.value * 100.0 if anchor is not None and anchor.kind == "delta" else None,
-                read_as=read_as,
+                option_type=f"digital_{right}" if digital else right, strike=pl.strike,
+                vol_pct=None if pl.vol is None else pl.vol * 100.0, delta=delta,
+                premium_pct=prem_pct, premium=money(prem_pct), read_as=read_as,
             ))
         return tuple(out)
-    # Wrapped families (digital, European RKO): legs from the priced strikes.
+    # Wrapped families (digital, European RKO): legs from the priced strikes. A digital is one leg, so its
+    # premium is the structure's; an ERKO is a priced package with no per-leg split.
     right = "call" if is_call else "put"
+    digital = s.family == "european_digital"
     for i, k in enumerate(v.strikes[:1]):
+        prem_pct = v.net_premium_pct * 100.0 if digital else None
         out.append(PricedLeg(
             role=roles[0] if roles else "strike", side="long", ratio=1.0,
-            option_type=f"digital_{right}" if s.family == "european_digital" else right,
-            strike=k, vol_pct=None, delta=None,
+            option_type=f"digital_{right}" if digital else right,
+            strike=k, vol_pct=None, delta=None, premium_pct=prem_pct, premium=money(prem_pct),
             read_as=s.read_as[0] if s.read_as else "engine construction",
         ))
     return tuple(out)

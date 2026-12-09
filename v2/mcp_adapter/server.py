@@ -57,17 +57,19 @@ DESCRIPTIONS = {
     "prepare_analysis": (
         "Start or update an FX options analysis. Send the PM's brief in their words (and view fields you are "
         "sure of) to start; send the context reference plus only what changed, or answers to MacroTool's "
-        "questions, to update. Returns readiness, the questions worth asking (in priority order, with "
-        "defaults), a one-paragraph summary for the PM to confirm, and the context reference to use next."
+        "questions, to update. The PM's capital goes in risk.capital once; it stays with the context. Returns "
+        "readiness, the questions worth asking (in priority order, with defaults), a one-paragraph summary for "
+        "the PM to confirm, and the context reference to use next."
     ),
     "price_structure": (
-        "Price one named structure for the current trade: legs, premium, notional, payoff at target, "
+        "Price one named structure for the current trade: legs (strike, vol, delta, premium), net premium, "
+        "notional, payoff at target, "
         "breakevens, maximum loss and scenario P&L. Give the structure as a family with typed slots, or as a "
         "grammar string where deltas are marked (25d) and bare numbers are strikes."
     ),
     "compare_structures": (
         "Compare structures for the current trade under shared scenario assumptions: the PM's candidates, a "
-        "plain vanilla, and optionally up to five engine-chosen alternatives. Every candidate is ranked, with "
+        "plain vanilla, and optionally up to ten engine-chosen alternatives. Every candidate is ranked, with "
         "the scenarios that help and hurt it most."
     ),
     "assess_trade": (

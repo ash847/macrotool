@@ -158,7 +158,15 @@ class PricedLeg(Frozen):
     option_type: Literal["call", "put", "digital_call", "digital_put"]
     strike: float | None
     vol_pct: float | None = Field(description="Leg vol used (smile), in vol points (9.35 = 9.35%).")
-    delta: float | None = Field(description="Inception delta of the leg, in delta points.")
+    delta: float | None = Field(description=(
+        "Inception delta of one unit of the leg, in delta points as a desk quotes it (25 = 25Δ, unsigned): "
+        "forward delta at the leg's smile vol, no premium adjustment. None for digital and ERKO legs."))
+    premium_pct: float | None = Field(default=None, description=(
+        "This leg's share of the net premium, % of the structure's base-currency notional, ratio included. "
+        "Positive = the PM pays, negative = the PM receives. The legs add up to premium_pct. "
+        "None for an ERKO, which is priced as one package."))
+    premium: Money | None = Field(default=None, description="The leg's premium at the structure's notional; "
+                                                            "same sign as premium_pct. None when unsized.")
     read_as: str = Field(description="How the input anchor was read, e.g. '5.60 read as a strike'.")
 
 
