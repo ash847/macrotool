@@ -21,6 +21,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -802,13 +803,18 @@ class EngineFacade:
         econ = v.economics
         status = getattr(econ, "contractual_loss_status", "unknown")
         bound = getattr(econ, "contractual_max_loss_pct", None)
+        if status == "unknown" and (v.lower_spot_tail or v.higher_spot_tail):
+            status = "unbounded"   # an open tail (read from the legs) means the loss has no contractual limit
         breakevens = tuple(v.breakevens) if v.breakevens else ((v.breakeven,) if v.breakeven is not None else ())
         evidence_id = "ev-" + _digest(stamp.pricing_key, self.bundle.version, engine_version(), s.origin,
                                       s.family, s.label, list(v.strikes), v.barrier, n)[:12]
         return StructureEvidence(
             evidence_id=evidence_id, context_id=stamp.context_id, context_version=stamp.context_version,
             pricing_key=stamp.pricing_key,
-            family=public_family(s.family), family_name=_family_name(s.family), label=s.label, legs=legs, barrier=v.barrier,
+            family=public_family(s.family),
+            family_name=(" ".join(tidy_label(s.label).split()[:2]) if s.family == "ratio_spread"
+                         else _family_name(s.family)),   # "1x3 spread", whichever route named it
+            label=tidy_label(s.label), legs=legs, barrier=v.barrier,
             premium=money(v.net_premium_pct), premium_pct=v.net_premium_pct * 100.0,
             quoted_premium_pct=s.spec.quoted_premium_pct if s.spec else None,
             is_zero_cost=v.is_zero_cost,
@@ -933,6 +939,21 @@ _PREF_CODES = {"pm_tail_constraint": "tail", "pm_overshoot_participation": "keep
 def _ratio(rr: float) -> str:
     """3.0 → '3-to-1'; 2.5 → '2.5-to-1'."""
     return f"{rr:.3g}-to-1"
+
+
+_RATIO = re.compile(r"\b1x(\d+)\.0\b")
+_STRIKE = re.compile(r"(?<![\w.~+-])(\d+(?:\.\d+)?)(?![\w.%Δσ])")
+
+
+def tidy_label(label: str) -> str:
+    """Desk-style label whichever route built it: "1x3.0 spread 5.45/5.6" → "1x3 spread 5.45/5.60". Bare strikes
+    keep at least two decimals; ratios, deltas (25Δ), σ offsets, premiums (10%) and family names are untouched."""
+    def strike(m):
+        whole, _, frac = m.group(1).partition(".")
+        return f"{whole}.{frac.ljust(2, '0')}"
+    label = _RATIO.sub(r"1x\1", label)
+    head, sep, rest = label.partition(" ")
+    return head + sep + _STRIKE.sub(strike, rest)
 
 
 def _family_name(family: str) -> str:

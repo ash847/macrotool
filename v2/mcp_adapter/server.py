@@ -20,6 +20,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import time
 import json
 import os
 import sys
@@ -119,7 +120,7 @@ def default_owner() -> Owner:
                  user_id=os.environ.get("MACROTOOL_V2_USER", "local-pm"))
 
 
-def build_service(profile: str, questions: str | None = None):
+def build_service(profile: str, questions: str | None = None, store=None):
     """The service a profile runs on. Config: Supabase when configured (D8), else local JSON."""
     from v2.engine.config import LocalConfigProvider
     from v2.engine.market import MarketData
@@ -139,11 +140,63 @@ def build_service(profile: str, questions: str | None = None):
         from v2.private.assessment import AnthropicAssessmentModel
         model = AnthropicAssessmentModel()
     return MacroToolService(
-        MarketData.load(), config,
+        MarketData.load(), config, store,
         elicitation_rules=None if profile == "full" else NO_PRIVATE_QUESTIONS,
         assessment_model=model,
         questions=questions or os.environ.get(QUESTIONS_ENV) or "with_results",
     )
+
+
+# --- request shapes Claude sees ----------------------------------------------------
+# The read tools also accept a whole trade inline (``inputs``) for direct calls and tests. Over MCP Claude always works
+# from the analysis reference, so the inline form is hidden from the schemas: it was about 9K characters of each
+# read tool's definition (the full trade format, repeated). ``inputs`` must be null here; prepare_analysis builds trades.
+from pydantic.json_schema import SkipJsonSchema  # noqa: E402
+
+
+def slim_schema(schema: dict) -> dict:
+    """A JSON schema with the bulk Claude doesn't need: no auto-generated "title"s, no "default": null, optional
+    fields as their plain type (not "X or null": omitting them is the way to leave them out), and each nested type's
+    developer note cut to its first paragraph. Field descriptions, which are written for Claude, stay whole."""
+    import copy
+
+    def walk(node, in_defs=False):
+        if isinstance(node, list):
+            return [walk(v) for v in node]
+        if not isinstance(node, dict):
+            return node
+        out = {}
+        for key, value in node.items():
+            if key == "title" and isinstance(value, str):
+                continue
+            if key == "default" and value is None:
+                continue
+            if key in ("properties", "$defs"):
+                out[key] = {name: walk(v, in_defs=key == "$defs") for name, v in value.items()}
+            else:
+                out[key] = walk(value)
+        if in_defs and isinstance(out.get("description"), str):
+            out["description"] = out["description"].split("\n\n")[0].replace("\n", " ").strip()
+        options = out.get("anyOf")
+        if isinstance(options, list) and len(options) == 2 and {"type": "null"} in options:
+            keep = next(o for o in options if o != {"type": "null"})
+            del out["anyOf"]
+            out = {**keep, **out}
+        return out
+
+    return walk(copy.deepcopy(schema))
+
+
+class McpPriceStructureRequest(PriceStructureRequest):
+    inputs: SkipJsonSchema[None] = None
+
+
+class McpCompareStructuresRequest(CompareStructuresRequest):
+    inputs: SkipJsonSchema[None] = None
+
+
+class McpAssessTradeRequest(AssessTradeRequest):
+    inputs: SkipJsonSchema[None] = None
 
 
 class _MacroToolMCP(MCPServer):
@@ -151,6 +204,12 @@ class _MacroToolMCP(MCPServer):
     instead (``hints``), not pydantic's bare "Extra inputs are not permitted"."""
 
     request_models: dict[str, type] = {}
+
+    async def list_tools(self):
+        """The tools as Claude sees them, with the schemas trimmed (``slim_schema``). Validation still runs on the
+        full contracts."""
+        tools = await super().list_tools()
+        return [t.model_copy(update={"input_schema": slim_schema(t.input_schema)}) for t in tools]
 
     async def call_tool(self, name, arguments, context=None):
         from v2.mcp_adapter.hints import check
@@ -164,22 +223,49 @@ class _MacroToolMCP(MCPServer):
 
 
 def build_server(service, *, profile: str = "full", owner: Owner | None = None,
-                 assessment: bool | None = None, information_model: bool = True) -> MCPServer:
-    """An MCP server over ``service``. All calls run as ``owner``. ``assess_trade`` is offered only on the full
-    profile with ``assessment`` on (default: the MACROTOOL_V2_ASSESSMENT switch, off)."""
+                 assessment: bool | None = None, information_model: bool = True,
+                 call_log=None, owner_from_token: bool = False, **settings) -> MCPServer:
+    """An MCP server over ``service``. ``assess_trade`` is offered only on the full profile with ``assessment`` on
+    (default: the MACROTOOL_V2_ASSESSMENT switch, off).
+
+    Who the caller is: locally, every call runs as ``owner``. Hosted (``owner_from_token``), each call runs as the
+    signed-in user from the verified sign-in token (``v2.mcp_adapter.auth.owner_from_access_token``), and a call
+    without one is refused. ``call_log`` (``CallLog``) records every call. ``settings`` go to the SDK server
+    (``token_verifier``, ``auth``)."""
     if assessment is None:
         assessment = assessment_enabled()
     if profile not in PROFILES:
         raise ValueError(f"profile must be one of {PROFILES}")
     caller = owner or default_owner()
-    server = _MacroToolMCP("macrotool-v2", instructions=server_instructions(information_model))
-    server.request_models = {"prepare_analysis": PrepareAnalysisRequest, "price_structure": PriceStructureRequest,
-                             "compare_structures": CompareStructuresRequest, "assess_trade": AssessTradeRequest}
+    server = _MacroToolMCP("macrotool-v2", instructions=server_instructions(information_model), **settings)
+    server.request_models = {"prepare_analysis": PrepareAnalysisRequest, "price_structure": McpPriceStructureRequest,
+                             "compare_structures": McpCompareStructuresRequest, "assess_trade": McpAssessTradeRequest}
     lock = asyncio.Lock()  # one engine call at a time (the engine's config pinning is process-wide)
 
+    def who() -> Owner:
+        if not owner_from_token:
+            return caller
+        from v2.mcp_adapter.auth import owner_from_access_token
+        return owner_from_access_token()
+
     async def run(method, request, ctx: Context | None):
+        me = who()
+        started = time.monotonic()
+        try:
+            result = await _run(method, request, ctx, me)
+        except Exception as e:
+            if call_log is not None:
+                call_log.record(owner=me, tool=method.__name__, seconds=time.monotonic() - started,
+                                request=request, error=f"{type(e).__name__}: {e}")
+            raise
+        if call_log is not None:
+            call_log.record(owner=me, tool=method.__name__, seconds=time.monotonic() - started,
+                            request=request, result=result)
+        return result
+
+    async def _run(method, request, ctx: Context | None, me: Owner):
         async with lock:
-            task = asyncio.create_task(asyncio.to_thread(method, request, caller))
+            task = asyncio.create_task(asyncio.to_thread(method, request, me))
             waited = 0
             while True:
                 done, _ = await asyncio.wait({task}, timeout=PROGRESS_EVERY_S)
@@ -197,17 +283,17 @@ def build_server(service, *, profile: str = "full", owner: Owner | None = None,
         return await run(service.prepare_analysis, request, ctx)
 
     @server.tool(name="price_structure", description=DESCRIPTIONS["price_structure"])
-    async def price_structure(request: PriceStructureRequest, ctx: Context | None = None) -> PriceStructureResult:
+    async def price_structure(request: McpPriceStructureRequest, ctx: Context | None = None) -> PriceStructureResult:
         return await run(service.price_structure, request, ctx)
 
     @server.tool(name="compare_structures", description=DESCRIPTIONS["compare_structures"])
-    async def compare_structures(request: CompareStructuresRequest,
+    async def compare_structures(request: McpCompareStructuresRequest,
                                  ctx: Context | None = None) -> CompareStructuresResult:
         return await run(service.compare_structures, request, ctx)
 
     if profile == "full" and assessment:
         @server.tool(name="assess_trade", description=DESCRIPTIONS["assess_trade"])
-        async def assess_trade(request: AssessTradeRequest, ctx: Context | None = None) -> AssessTradeResult:
+        async def assess_trade(request: McpAssessTradeRequest, ctx: Context | None = None) -> AssessTradeResult:
             return await run(service.assess_trade, request, ctx)
 
     return server

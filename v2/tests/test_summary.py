@@ -49,3 +49,21 @@ def test_restrictions_in_plain_words(svc):
                                                   (1.25, 4, "1.25"), (162.356, 2, "162.36")])
 def test_levels_as_quoted(level, places, shown):
     assert _quoted_level(level, places) == shown
+
+
+def test_ratio_spread_reads_like_a_desk_label_and_its_open_tail_is_unbounded(svc):
+    # Founder 2026-12-09 ("fix the cosmetics"): no "1x3.0", strikes as quoted, open-tail loss stated as unbounded.
+    from v2.contracts.common import ContextRef
+    from v2.contracts.structures import StructureSpec
+    from v2.contracts.tools import PriceStructureRequest
+    r = svc.prepare_analysis(PrepareAnalysisRequest(
+        view_change=ViewUpdate(pair="USDBRL", expiry=date(2027, 2, 19), target=TargetLevel(level=5.6))), ME)
+    ref = ContextRef(context_id=r.context_id, version=r.context_version)
+    spec = StructureSpec.model_validate({"family": "ratio_spread", "short_ratio": 3, "slots": [
+        {"role": "long", "anchor": {"kind": "strike", "level": 5.45}},
+        {"role": "short", "anchor": {"kind": "strike", "level": 5.6}}]})
+    e = svc.price_structure(PriceStructureRequest(context=ref, structure=spec), ME).evidence
+    assert e.label == "1x3 spread 5.45/5.60" and e.family_name == "1x3 spread"
+    assert e.higher_spot_tail and e.max_loss is None and e.max_loss_basis == "unbounded"
+    g = svc.price_structure(PriceStructureRequest(context=ref, structure=StructureSpec(grammar="1x3 25d/10d")), ME)
+    assert "1x3.0" not in g.evidence.label and g.evidence.max_loss_basis == "unbounded"

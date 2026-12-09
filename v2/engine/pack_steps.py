@@ -161,6 +161,16 @@ def gate_failures(ms: MarketState, structure_constraint: str) -> dict[str, str]:
     return out
 
 
+def _render_leg(leg) -> str:
+    """A leg as written in a label. Strikes keep at least two decimals (5.6 → 5.60, 145 → 145.00); the agent's
+    own ``render`` (shared with the app) prints them with ``:g``."""
+    if leg.kind == "strike":
+        text = f"{leg.value:.4f}".rstrip("0")
+        whole, _, frac = text.partition(".")
+        return f"{whole}.{frac.ljust(2, '0')}"
+    return leg.render()
+
+
 def build_request(family: str, legs, short_ratio: float | None = None) -> StructureRequest:
     """The parser's validation (family policy, leg count, leg kinds) for typed legs."""
     legs = tuple(legs)
@@ -176,8 +186,8 @@ def build_request(family: str, legs, short_ratio: float | None = None) -> Struct
     if len(legs) not in arity:
         raise StructureRequestError(
             WRONG_LEG_COUNT, f"family '{family}' expects {' or '.join(map(str, arity))} leg(s), got {len(legs)}")
-    name = f"1x{short_ratio} spread" if family == "ratio_spread" else family
-    request = StructureRequest(family=family, legs=legs, canonical=f"{name} " + "/".join(l.render() for l in legs),
+    name = f"1x{short_ratio:g} spread" if family == "ratio_spread" else family
+    request = StructureRequest(family=family, legs=legs, canonical=f"{name} " + "/".join(_render_leg(l) for l in legs),
                                short_ratio=short_ratio if family == "ratio_spread" else None)
     variant_dict(request)  # raises on leg kinds the family does not take
     return request
