@@ -60,9 +60,9 @@ def test_the_filter_drops_structures_that_stop_paying_past_the_target(market):
     _, off = _compare(market, None)
     r, on = _compare(market, True)
     off_families = {c.structure.family for c in off.candidates}
-    assert off_families & {"1x2_spread", "1x1.5_spread", "european_rko", "1x2x1_spread"}  # baseline has them
+    assert off_families & {"1x2_spread", "1x1.5_spread", "erko", "1x2x1_spread"}  # baseline has them
     for c in on.candidates:
-        assert not c.structure.family.startswith(("1x2", "1x1", "european_rko", "european_digital", "seagull")), \
+        assert not c.structure.family.startswith(("1x2", "1x1", "erko", "european_digital", "seagull")), \
             c.structure.label
     assert any(e.reason_code == "pm_overshoot_participation" for e in on.exclusions)
     assert "must keep paying if spot runs past the target" in r.context_summary

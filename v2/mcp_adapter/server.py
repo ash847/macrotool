@@ -27,6 +27,7 @@ if str(REPO) not in sys.path:
     sys.path.insert(0, str(REPO))
 
 from mcp.server.mcpserver import Context, MCPServer  # noqa: E402
+from mcp.server.mcpserver.exceptions import ToolError  # noqa: E402
 
 from v2.contracts.context import Owner  # noqa: E402
 from v2.contracts.tools import (  # noqa: E402
@@ -125,6 +126,23 @@ def build_service(profile: str):
     )
 
 
+class _MacroToolMCP(MCPServer):
+    """MCPServer that checks each request against its contract first, so a mistake comes back saying what to send
+    instead (``hints``), not pydantic's bare "Extra inputs are not permitted"."""
+
+    request_models: dict[str, type] = {}
+
+    async def call_tool(self, name, arguments, context=None):
+        from v2.mcp_adapter.hints import check
+
+        model = self.request_models.get(name)
+        if model is not None:
+            problem = check(model, arguments, name)
+            if problem is not None:
+                raise ToolError(problem)
+        return await super().call_tool(name, arguments, context)
+
+
 def build_server(service, *, profile: str = "full", owner: Owner | None = None,
                  assessment: bool | None = None) -> MCPServer:
     """An MCP server over ``service``. All calls run as ``owner``. ``assess_trade`` is offered only on the full
@@ -134,7 +152,9 @@ def build_server(service, *, profile: str = "full", owner: Owner | None = None,
     if profile not in PROFILES:
         raise ValueError(f"profile must be one of {PROFILES}")
     caller = owner or default_owner()
-    server = MCPServer("macrotool-v2", instructions=GUIDANCE_PATH.read_text(encoding="utf-8"))
+    server = _MacroToolMCP("macrotool-v2", instructions=GUIDANCE_PATH.read_text(encoding="utf-8"))
+    server.request_models = {"prepare_analysis": PrepareAnalysisRequest, "price_structure": PriceStructureRequest,
+                             "compare_structures": CompareStructuresRequest, "assess_trade": AssessTradeRequest}
     lock = asyncio.Lock()  # one engine call at a time (the engine's config pinning is process-wide)
 
     async def run(method, request, ctx: Context | None):

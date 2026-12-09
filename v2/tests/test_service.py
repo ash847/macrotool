@@ -416,7 +416,7 @@ def test_legs_carry_delta_and_premium_that_add_up(svc):
     seen = set()
     for c in r.candidates:
         ev = c.structure
-        if ev.family == "european_rko":
+        if ev.family == "erko":
             assert all(l.premium_pct is None and l.delta is None for l in ev.legs)
             continue
         assert abs(sum(l.premium_pct for l in ev.legs) - ev.premium_pct) < 2e-4, ev.label
@@ -436,3 +436,52 @@ def test_a_delta_anchored_leg_reports_its_own_delta(svc):
     r = svc.price_structure(PriceStructureRequest(
         context=_ref(v1), structure=StructureSpec(grammar="25d vs 15d 1x2")), ME)
     assert [l.delta for l in r.evidence.legs] == [25.0, 15.0]
+
+
+# --- reward to risk: a stated default, never inferred (founder 2026-12-09) -------------------------------
+
+
+def _compare_basis(svc, r):
+    return svc.compare_structures(CompareStructuresRequest(context=_ref(r), engine_alternatives=2), ME).sizing_basis
+
+
+def test_default_reward_to_risk_is_three_to_one_and_said_so(svc):
+    p = _brl(svc)
+    basis = _compare_basis(svc, p)
+    assert (basis.reward_to_risk, basis.reward_to_risk_source) == (3.0, "default")
+    assert "3-to-1 reward to risk" in basis.statement and "default" in basis.statement
+    assert "3-to-1" in p.context_summary and "default" in p.context_summary
+
+
+def test_a_ratio_the_pm_asks_for_is_marked_theirs(svc):
+    basis = _compare_basis(svc, _brl(svc, risk=RiskUpdate(target_rr=2.0)))
+    assert (basis.reward_to_risk, basis.reward_to_risk_source) == (2.0, "stated")
+    assert "2-to-1" in basis.statement and "the PM's ratio" in basis.statement
+
+
+def test_a_loss_amount_sets_the_budget_not_a_ratio(svc):
+    basis = _compare_basis(svc, _brl(svc, risk=RiskUpdate(loss_budget=Money(amount=1_000_000, currency="USD"))))
+    assert basis.reward_to_risk_source == "loss_budget"
+    assert "as the PM gave it" in basis.statement and "default" not in basis.statement.split(":", 1)[1]
+
+
+def test_guidance_says_three_to_one_up_front_and_never_inferred():
+    from pathlib import Path
+    text = Path(__file__).resolve().parents[1].joinpath("public", "guidance.md").read_text(encoding="utf-8")
+    assert "3-to-1" in text and "first reply that shows results" in text and "Never infer" in text
+
+
+def test_default_size_is_100m_linear_equivalent_and_said_so(svc):
+    p = _brl(svc)
+    basis = _compare_basis(svc, p)
+    assert (basis.capital.amount, basis.capital_source) == (100_000_000, "default")
+    assert basis.statement.startswith("Sized on a linear-equivalent size of 100,000,000 USD (MacroTool's default")
+    assert "linear-equivalent size of 100,000,000 USD" in p.context_summary
+    given = _compare_basis(svc, _brl(svc, risk=RiskUpdate(capital=Money(amount=50_000_000, currency="USD"))))
+    assert given.capital_source == "stated" and "default" not in given.statement.split(":", 1)[0]
+
+
+def test_guidance_states_size_and_ratio_on_the_first_reply():
+    from pathlib import Path
+    text = Path(__file__).resolve().parents[1].joinpath("public", "guidance.md").read_text(encoding="utf-8")
+    assert "100m USD linear equivalent for 3-to-1 reward to risk" in text and "Don't ask about either" in text

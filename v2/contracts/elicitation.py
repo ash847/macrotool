@@ -122,8 +122,10 @@ class Answer(Frozen):
     and reference it here with no text. For 'free_text' send ``answer_text``.
     """
 
-    question_id: str
-    option_id: str | None = None
+    question_id: str = Field(description="The question_id MacroTool gave with the question.")
+    option_id: str | None = Field(default=None, description=(
+        "For a choice question: the option_id of the PM's pick, from the question's options. The PM's choice goes "
+        "here (there is no 'answer' or 'value' field)."))
     answer_text: str | None = Field(default=None, description="The PM's words (host may lightly normalise).")
     declined: bool = Field(default=False, description="The PM chose not to answer; the stated default applies.")
 

@@ -344,7 +344,7 @@
         "No restriction": 0.0,
         "Avoid capped structures": -5.0,
         "Avoid complex structures": -5.0,
-        "Avoid tail-risky structures": -5.0
+        "Avoid tail-risky structures": 0.0
       }
     },
     "rko": {

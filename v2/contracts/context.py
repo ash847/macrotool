@@ -45,15 +45,20 @@ Direction = Literal["base_higher", "base_lower"]  # relative to the base currenc
 
 
 class TargetLevel(Frozen):
+    """A target level: {"kind": "level", "level": 1.25}."""
+
     kind: Literal["level"] = "level"
-    level: float = Field(gt=0, description="Absolute spot level. Direction is inferred from the forward.")
+    level: float = Field(gt=0, description="Absolute spot level, e.g. 1.25. Direction is inferred from the forward.")
 
 
 class TargetMove(Frozen):
+    """A percentage move: {"kind": "move", "pct": 6, "direction": "base_lower"}."""
+
     kind: Literal["move"] = "move"
     pct: float = Field(gt=0, description="Size of the move in percent, e.g. 6.0.")
-    direction: Direction
-    reference: Literal["spot", "forward"] = "spot"
+    direction: Direction = Field(description="Relative to the base currency (first in the pair).")
+    reference: Literal["spot", "forward"] = Field(default="spot", description="Measured from spot unless the PM says "
+                                                                              "'from the forward'.")
 
 
 class TargetRange(Frozen):
@@ -71,10 +76,10 @@ class TargetRange(Frozen):
 
 
 class DirectionOnly(Frozen):
-    """No target. Pricing works; scenario comparison needs a target → TARGET_REQUIRED."""
+    """No target: {"kind": "direction", "direction": "base_higher"}. Pricing works; comparison needs a target."""
 
     kind: Literal["direction"] = "direction"
-    direction: Direction
+    direction: Direction = Field(description="Relative to the base currency (first in the pair).")
 
 
 Target = Annotated[Union[TargetLevel, TargetMove, TargetRange, DirectionOnly], Field(discriminator="kind")]
@@ -124,28 +129,43 @@ class PmView(Frozen):
         return self
 
 
+# Field descriptions shared by Objectives and ObjectivesUpdate (the host only ever sends the update), with the
+# PM's usual words for each value, so a host can map "no tail either way" without guessing a field name.
+_PRIMARY_OBJECTIVE = (
+    "What the PM optimises for. 'cheap', 'low premium' = Keep cost low; 'slow or choppy path', 'time decay hurts' = "
+    "Hold up if the path is slow/noisy; 'clean risk', 'defined loss' = Keep risk clean. Default Balanced.")
+_STRUCTURE_CONSTRAINT = (
+    "Structure types to steer away from. 'keep it simple', 'no exotics' = Avoid complex structures; 'no caps', "
+    "'don't cap my upside' = Avoid capped structures; 'nothing tail-risky' = Avoid tail-risky structures. For "
+    "open-ended loss on a given side ('no tail either way'), use tail_constraint instead.")
+_TRADE_MANAGEMENT = (
+    "How the PM will run the trade. 'may take profit early' = May monetise early; 'needs a clean mark', "
+    "'mark-to-market matters' = Need defendable mark-to-market. Default Standard hold.")
+_TAIL_CONSTRAINT = (
+    "Open-ended loss the PM will not accept. A tail = net short options beyond the last strike, so the loss keeps "
+    "growing as spot runs that way. none: no restriction; lower_spot: none if spot falls far; higher_spot: none if "
+    "spot rises far; both: none whichever way spot goes; against_view: none if spot moves far against the view; "
+    "with_view: none if spot runs far past the view. PM words: 'no tail either way', 'no naked tails', 'no open "
+    "risk' = both; 'no tail if I'm wrong' = against_view; 'no downside tail' = lower_spot; 'no topside tail' = "
+    "higher_spot. Seagulls, 1x2s and risk reversals have tails; this excludes them on that side.")
+_PARTICIPATE = (
+    "True = the PM expects spot may run well past the target and wants to participate: only structures whose expiry "
+    "payoff keeps rising past the target are recommended. PM words: 'keep making money past the target', 'it could "
+    "overshoot', 'don't cap me'.")
+_PAY_AT_TARGET = (
+    "True = the PM needs to make money if spot finishes exactly at the target: only structures with a positive net "
+    "P&L at the target at expiry (premium included) are recommended. PM words: 'it has to pay at the target', "
+    "'must work if it lands there'.")
+
+
 class Objectives(Frozen):
     # Vocabularies match the existing engine's PM preferences.
-    primary_objective: PrimaryObjective = "Balanced"
-    structure_constraint: StructureConstraint = "No restriction"
-    trade_management: TradeManagement = "Standard hold"
-    tail_constraint: TailConstraint = Field(
-        default="none",
-        description="Open-ended loss the PM will not accept. A tail = net short options beyond the last strike, so the "
-                    "loss keeps growing as spot runs that way. none: no restriction; lower_spot: none if spot falls far; "
-                    "higher_spot: none if spot rises far; both: none whichever way spot goes; against_view: none if spot "
-                    "moves far against the view; with_view: none if spot runs far past the view. Seagulls, 1x2s and "
-                    "risk reversals have tails.")
-    participate_beyond_target: bool = Field(
-        default=False,
-        description="True = the PM expects spot may run well past the target and wants to participate: "
-                    "only structures whose expiry payoff keeps rising past the target are recommended.",
-    )
-    pay_at_target: bool = Field(
-        default=False,
-        description="True = the PM needs to make money if spot finishes exactly at the target: only structures "
-                    "with a positive net P&L at the target at expiry (premium included) are recommended.",
-    )
+    primary_objective: PrimaryObjective = Field(default="Balanced", description=_PRIMARY_OBJECTIVE)
+    structure_constraint: StructureConstraint = Field(default="No restriction", description=_STRUCTURE_CONSTRAINT)
+    trade_management: TradeManagement = Field(default="Standard hold", description=_TRADE_MANAGEMENT)
+    tail_constraint: TailConstraint = Field(default="none", description=_TAIL_CONSTRAINT)
+    participate_beyond_target: bool = Field(default=False, description=_PARTICIPATE)
+    pay_at_target: bool = Field(default=False, description=_PAY_AT_TARGET)
 
 
 class StatedDistribution(Frozen):
@@ -174,17 +194,29 @@ class StatedDistribution(Frozen):
         return self
 
 
+_SIZING_METHOD = "fixed_loss (default): each structure sized to the loss budget; kelly: needs the PM's own distribution."
+_LOSS_BUDGET = (
+    "What the PM is prepared to lose at the stop on each structure ('risk 1m on this'), in either currency of the "
+    "pair. Sets the stop exactly. Not a premium cap: MacroTool has no premium-budget input.")
+_TARGET_RR = ("Reward:risk that sets the stop when no loss budget is given: the stop is 1/target_rr of the "
+              "forward-to-target distance, beyond the forward. Default 3 (3-to-1). Send it only when the PM "
+              "explicitly asks for a different ratio; never infer it from words like 'tight stop' or 'give it room'.")
+_KELLY_LAMBDA = "Fraction of full Kelly: 0.5 = half Kelly (default)."
+_DISTRIBUTION = "The PM's own probabilities for this pair and expiry. Kelly sizing only."
+
+
 class RiskAssumptions(Frozen):
-    sizing_method: SizingMethod = "fixed_loss"
+    sizing_method: SizingMethod = Field(default="fixed_loss", description=_SIZING_METHOD)
     capital: Money | None = Field(default=None, description=(
-        "The PM's capital (bankroll W). Sizes every structure under both methods: the fixed-loss budget is "
-        "capital × stop distance, and Kelly sizes on it. Set it once; it stays with the context (and any "
+        "The PM's linear-equivalent size, or capital (bankroll W). Sizes every structure under both methods: the "
+        "fixed-loss budget is what a forward of this size loses at the stop (capital × stop distance), and Kelly "
+        "sizes on it. Set it once; it stays with the context (and any "
         "context derived from it) until changed. Either currency of the pair, or one the snapshot can "
         "convert. None = the default, 100,000,000 of the base currency."))
-    loss_budget: Money | None = Field(default=None, description="Fixed-loss budget, when the PM gives one.")
-    target_rr: float = Field(default=3.0, gt=0, description="Reward:risk used to derive the reference budget.")
-    kelly_lambda: float = Field(default=0.5, gt=0, le=1)
-    distribution: StatedDistribution | None = None
+    loss_budget: Money | None = Field(default=None, description=_LOSS_BUDGET)
+    target_rr: float = Field(default=3.0, gt=0, description=_TARGET_RR)
+    kelly_lambda: float = Field(default=0.5, gt=0, le=1, description=_KELLY_LAMBDA)
+    distribution: StatedDistribution | None = Field(default=None, description=_DISTRIBUTION)
 
 
 class AnalysisInputs(Frozen):
@@ -214,14 +246,26 @@ class AnalysisInputs(Frozen):
 
 
 class ViewUpdate(Frozen):
-    """A change to the view the PM asked for. Only ``prepare_analysis`` accepts this."""
+    """A change to the view the PM asked for. Only ``prepare_analysis`` accepts this. Send only what changes."""
 
-    pair: str | None = Field(default=None, pattern=r"^[A-Z]{6}$", description="A new pair starts a new context.")
-    expiry: date | None = None
-    horizon_days: int | None = Field(default=None, gt=0, description="Alternative to expiry; resolved to a date.")
-    target: Target | None = None
-    stated_direction: Direction | None = None
-    expected_path: ExpectedPath | None = None
+    pair: str | None = Field(default=None, pattern=r"^[A-Z]{6}$", description=(
+        "Six letters, base currency first, e.g. EURUSD, USDBRL. A new pair starts a new context; capital and "
+        "objectives carry over."))
+    expiry: date | None = Field(default=None, description=(
+        "Expiry date, YYYY-MM-DD. For a tenor ('3m', '6 months', '1y') use horizon_days instead."))
+    horizon_days: int | None = Field(default=None, gt=0, description=(
+        "Tenor in calendar days from the market date ('3m' = 91, '6m' = 182, '1y' = 365); resolved to an expiry "
+        "date. This is the field for a tenor or horizon. Give expiry or horizon_days, not both."))
+    target: Target | None = Field(default=None, description=(
+        "An object with a kind: {\"kind\": \"level\", \"level\": 1.25} for a level; {\"kind\": \"move\", \"pct\": 6, "
+        "\"direction\": \"base_lower\"} for a % move (from spot); {\"kind\": \"direction\", \"direction\": "
+        "\"base_higher\"} when there is no target. A bare number is not accepted."))
+    stated_direction: Direction | None = Field(default=None, description=(
+        "The direction in the PM's words, relative to the base currency (first in the pair): base_higher = the base "
+        "strengthens ('USDBRL higher', 'BRL weakens'); base_lower = it weakens. The field is stated_direction, not "
+        "direction. Optional with a target level: MacroTool reads the direction from it."))
+    expected_path: ExpectedPath | None = Field(default=None, description=(
+        "How the PM expects spot to get there: early_move, steady, late_move, choppy."))
     conviction: Literal["low", "medium", "high"] | None = None
 
     @model_validator(mode="after")
@@ -232,21 +276,28 @@ class ViewUpdate(Frozen):
 
 
 class ObjectivesUpdate(Frozen):
-    primary_objective: PrimaryObjective | None = None
-    structure_constraint: StructureConstraint | None = None
-    trade_management: TradeManagement | None = None
-    tail_constraint: TailConstraint | None = None
-    participate_beyond_target: bool | None = None
-    pay_at_target: bool | None = None
+    """The PM's preferences. Send only what changes; an omitted field keeps its value."""
+
+    primary_objective: PrimaryObjective | None = Field(default=None, description=_PRIMARY_OBJECTIVE)
+    structure_constraint: StructureConstraint | None = Field(default=None, description=_STRUCTURE_CONSTRAINT)
+    trade_management: TradeManagement | None = Field(default=None, description=_TRADE_MANAGEMENT)
+    tail_constraint: TailConstraint | None = Field(default=None, description=_TAIL_CONSTRAINT)
+    participate_beyond_target: bool | None = Field(default=None, description=_PARTICIPATE)
+    pay_at_target: bool | None = Field(default=None, description=_PAY_AT_TARGET)
 
 
 class RiskUpdate(Frozen):
-    sizing_method: SizingMethod | None = None
-    capital: Money | None = Field(default=None, description="The PM's capital; see RiskAssumptions.capital.")
-    loss_budget: Money | None = None
-    target_rr: float | None = Field(default=None, gt=0)
-    kelly_lambda: float | None = Field(default=None, gt=0, le=1)
-    distribution: StatedDistribution | None = None
+    """Sizing inputs. Send only what changes. Tail and structure preferences are in objectives, not here."""
+
+    sizing_method: SizingMethod | None = Field(default=None, description=_SIZING_METHOD)
+    capital: Money | None = Field(default=None, description=(
+        "The PM's linear-equivalent size or capital ('on 50m', '100m linear equivalent', fund size, bankroll), e.g. "
+        "{\"amount\": 50000000, \"currency\": \"USD\"}. Sizes every structure; stays with the context until changed. "
+        "Default 100,000,000 of the base currency. Send it only when the PM gives one."))
+    loss_budget: Money | None = Field(default=None, description=_LOSS_BUDGET)
+    target_rr: float | None = Field(default=None, gt=0, description=_TARGET_RR)
+    kelly_lambda: float | None = Field(default=None, gt=0, le=1, description=_KELLY_LAMBDA)
+    distribution: StatedDistribution | None = Field(default=None, description=_DISTRIBUTION)
     clear_distribution: bool = Field(default=False, description="Drop the stated distribution.")
 
     @model_validator(mode="after")

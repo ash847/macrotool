@@ -13,7 +13,7 @@ family plus its slots, each slot a named role with an anchor:
     1x2x1_spread       long, short            (wing derived)
     ratio_spread       long, short            + short_ratio (any 1xN, N > 1, e.g. 1x3)
     seagull            long, short, wing      (wing ratio solved)
-    european_rko       strike, barrier
+    erko               strike, barrier
     european_digital   strike                 (premium anchor: strike solved; or a strike anchor)
 
 The service validates family, roles and anchor kinds against the engine's single
@@ -40,16 +40,22 @@ from v2.contracts.common import Frozen, Money
 
 
 class StrikeAnchor(Frozen):
+    """A strike (or an ERKO barrier) at a level: {"kind": "strike", "level": 1.30}."""
+
     kind: Literal["strike"] = "strike"
-    level: float = Field(gt=0)
+    level: float = Field(gt=0, description="The strike or barrier level, e.g. 1.30.")
 
 
 class DeltaAnchor(Frozen):
+    """A delta strike: {"kind": "delta", "delta": 25}."""
+
     kind: Literal["delta"] = "delta"
     delta: float = Field(ge=10, le=50, description="In delta points as a PM says it: 25 means 25Δ.")
 
 
 class AtmfAnchor(Frozen):
+    """At the money forward: {"kind": "atmf"}."""
+
     kind: Literal["atmf"] = "atmf"
 
 
@@ -59,10 +65,14 @@ class SigmaAnchor(Frozen):
 
 
 class TargetAnchor(Frozen):
+    """At the PM's target level: {"kind": "target"}."""
+
     kind: Literal["target"] = "target"
 
 
 class PremiumAnchor(Frozen):
+    """Digitals only: {"kind": "premium", "pct": 10} = strike solved so the premium is 10% of the payout."""
+
     kind: Literal["premium"] = "premium"
     pct: float = Field(gt=0, lt=100, description="For digitals: strike solved so premium is this % of payout.")
 
@@ -76,19 +86,35 @@ SlotRole = Literal["strike", "long", "short", "wing", "barrier"]
 
 
 class SlotSpec(Frozen):
-    role: SlotRole
-    anchor: Anchor
+    """One leg of a typed structure, e.g. {"role": "long", "anchor": {"kind": "delta", "delta": 25}}."""
+
+    role: SlotRole = Field(description=(
+        "Which input of the family this is. vanilla: strike; 1x1_spread, 1x1.5_spread, 1x2_spread, 1x2x1_spread, "
+        "ratio_spread: long, short; seagull: long, short, wing; erko: strike, barrier; european_digital: "
+        "strike."))
+    anchor: Anchor = Field(description=(
+        "Where the leg sits, an object with a kind: {\"kind\": \"strike\", \"level\": 1.30}, {\"kind\": \"delta\", "
+        "\"delta\": 25}, {\"kind\": \"atmf\"}, {\"kind\": \"sigma\", \"multiple\": 0.5}, {\"kind\": \"target\"}, or "
+        "{\"kind\": \"premium\", \"pct\": 10} (digital only). An ERKO barrier is a strike anchor."))
 
 
 class StructureSpec(Frozen):
     """Exactly one of ``slots`` (with ``family``) or ``grammar``."""
 
-    family: str | None = None
-    slots: tuple[SlotSpec, ...] | None = None
+    family: str | None = Field(default=None, description=(
+        "Typed form: the engine family id. vanilla, 1x1_spread, 1x1.5_spread, 1x2_spread, 1x2x1_spread, ratio_spread, "
+        "seagull, erko, european_digital. Goes with slots."))
+    slots: tuple[SlotSpec, ...] | None = Field(default=None, description=(
+        "Typed form: one slot per role, e.g. [{\"role\": \"strike\", \"anchor\": {\"kind\": \"strike\", \"level\": 1.20}}, "
+        "{\"role\": \"barrier\", \"anchor\": {\"kind\": \"strike\", \"level\": 1.30}}] for an ERKO 1.20 / 1.30. "
+        "Strikes and barriers go here, never as fields of the structure itself."))
     short_ratio: float | None = Field(
         default=None, gt=1, description="ratio_spread only: units sold per unit bought, e.g. 3 for a 1x3."
     )
-    grammar: str | None = Field(default=None, description="e.g. '34Δ vs 25Δ 1x1.5', '1x1 5.00 / 4.80'.")
+    grammar: str | None = Field(default=None, description=(
+        "The simple form: the structure in words instead of family + slots. Deltas are marked (25d), bare numbers are "
+        "strikes. e.g. 'vanilla 1.22', '25d vs 15d 1x2', '1x1 1.20 / 1.25', 'seagull 25d/15d/25d', "
+        "'erko 1.20 / 1.30' (strike / barrier), 'digital 1.1950', 'digital 10%'."))
     label: str | None = Field(default=None, description="Caller's name for it, echoed back.")
     notional: Money | None = Field(
         default=None, description="Fixed notional (e.g. a dealer ticket). Omit to size from the context's risk."

@@ -144,6 +144,7 @@
     "1x2_spread": "1x2 spread",
     "1x2x1_spread": "1x2x1 butterfly",
     "european_rko": "ERKO",
+    "erko": "ERKO",
     "european_digital": "Digital",
     "european_digital_rko": "Digital RKO"
   },

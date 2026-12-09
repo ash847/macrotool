@@ -35,6 +35,7 @@ from v2.contracts.structures import DeltaAnchor, SlotSpec, StructureSpec
 from v2.engine.config import ConfigBundle, LocalConfigProvider, pinned_config
 from v2.engine.facade import EngineFacade, Stamp
 from v2.engine.market import MarketData
+from v2.engine.structures import engine_family
 
 # (pair, expiry, target): calls and puts, high-carry EM and G10.
 VIEWS = [
@@ -88,7 +89,7 @@ def _same_strikes(evidence, variant):
     barrier, which V2 reports as ``barrier`` rather than as an option leg."""
     strikes = [leg.strike for leg in evidence.legs]
     engine = list(variant.strikes)
-    if evidence.family == "european_rko":
+    if evidence.family == "erko":
         assert evidence.barrier == variant.barrier
         engine = engine[:1]
     assert strikes[:len(engine)] == pytest.approx(engine, rel=1e-12)
@@ -116,10 +117,10 @@ def test_engine_alternatives_match_the_agent_pack(market, bundle, pair, expiry, 
                                             stamp=_stamp(market, inputs))
     agent = _best_per_family(pack)
     agent_order = sorted(agent, key=lambda f: -agent[f].score_ccy)[:5]
-    assert [c.structure.family for c in candidates] == agent_order
+    assert [engine_family(c.structure.family) for c in candidates] == agent_order
 
     for c in candidates:
-        rec = agent[c.structure.family]
+        rec = agent[engine_family(c.structure.family)]
         v = rec.variant
         from v2.engine.explain import family_name
         assert c.structure.label == f"{family_name(rec.structure_id)} {v.variant_label}"
@@ -203,9 +204,9 @@ def test_kelly_sizing_matches_the_agent_pack(market, bundle):
     _, candidates, _, _, _ = facade.compare(trade, (), include_vanilla=False, engine_alternatives=5,
                                             stamp=_stamp(market, inputs))
     agent = _best_per_family(pack)
-    assert [c.structure.family for c in candidates] == sorted(agent, key=lambda f: -agent[f].score_ccy)[:5]
+    assert [engine_family(c.structure.family) for c in candidates] == sorted(agent, key=lambda f: -agent[f].score_ccy)[:5]
     for c in candidates:
-        v = agent[c.structure.family].variant
+        v = agent[engine_family(c.structure.family)].variant
         assert c.structure.kelly_f_star == pytest.approx(v.kelly_fraction, rel=1e-12)
         if v.structure_notional is not None:
             assert _close(c.structure.notional.amount, v.structure_notional)

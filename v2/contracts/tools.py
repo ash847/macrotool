@@ -70,15 +70,24 @@ class _TradeSelector(Frozen):
 class SizingBasis(Frozen):
     """The capital and budget every amount in this result is sized on. State it whenever you quote an amount."""
 
-    capital: Money = Field(description="Capital in the pair's base currency, as used for sizing.")
+    capital: Money = Field(description="Linear-equivalent size (capital) in the pair's base currency, as used for "
+                                       "sizing: each structure risks what a forward of this size would lose at the stop.")
     capital_source: Literal["stated", "default"] = Field(
-        description="'default' = the PM has not given a capital; say so and that they can give theirs.")
+        description="'default' = MacroTool's 100m: tell the PM in your first reply with results, and that they can "
+                    "give their own.")
     capital_as_given: Money | None = Field(
         default=None, description="The PM's capital in the currency they gave it, when that is not the base currency.")
     method: Literal["fixed_loss", "kelly"] = Field(description="The sizing method actually applied.")
     loss_budget: Money | None = Field(
         default=None, description="Fixed-loss budget each structure is sized to. None under Kelly or with no target.")
-    statement: str = Field(description="One line for the PM, e.g. 'Sized on capital of 100,000,000 USD (default)…'.")
+    reward_to_risk: float | None = Field(
+        default=None, description="Reward to risk the loss budget is set for (3 = 3-to-1). None under Kelly or with "
+                                  "no target. Tell the PM this ratio in the first reply that shows results.")
+    reward_to_risk_source: Literal["default", "stated", "loss_budget"] | None = Field(
+        default=None, description="'default' = MacroTool's 3-to-1, which the PM can change by asking; 'stated' = "
+                                  "the PM asked for this ratio; 'loss_budget' = set by the loss amount the PM gave.")
+    statement: str = Field(description="One line for the PM, e.g. 'Sized on a linear-equivalent size of "
+                                       "100,000,000 USD (MacroTool's default…)…'.")
 
 
 class _AnalysisResult(ResultEnvelope):
@@ -277,7 +286,7 @@ class CompareStructuresRequest(_TradeSelector):
     )
     families: tuple[str, ...] = Field(
         default=(), max_length=11,
-        description="Restrict alternatives to these engine family ids (e.g. ['1x2_spread'] for 'show me all the "
+        description="Restrict alternatives to these family ids (e.g. ['1x2_spread'] or ['erko'] for 'show me all the "
                     "1x2s', with per_family raised). Empty = every family.",
     )
 

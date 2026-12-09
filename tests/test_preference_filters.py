@@ -51,3 +51,24 @@ def test_ranked_and_fallback_packs_obey_preferences(direction, constraint):
             assert {rec.structure_id for rec in pack.recommended} == {"vanilla"}
         else:
             assert not {"1x2_spread", "1x1.5_spread", "seagull"} & {rec.structure_id for rec in pack.recommended}
+
+
+def test_defined_loss_keeps_the_erko():
+    """An ERKO can lose at most its premium, so "defined loss only" must not mark it down or drop it
+    (it did until 2026-12-09: a -5 selection score removed it from the shortlist with no stated reason)."""
+    from knowledge_engine.loader import load_affinity_scores
+    from knowledge_engine.structure_scorer import score_structures
+
+    assert load_affinity_scores()["structures"]["european_rko"]["structure_constraint"][
+        "Avoid tail-risky structures"] == 0.0
+    snapshot = load_snapshot()
+    view = TradeView(pair="EURUSD", direction="base_higher", direction_conviction="medium",
+                     horizon_days=97, magnitude_pct=1.0, mode="recommend")
+    ms = build_pack(view, snapshot.get("EURUSD"), load_config()).market_state
+    free = [i.structure_id for i in score_structures(ms).shortlist]
+    defined = [i.structure_id for i in score_structures(ms, structure_constraint="Avoid tail-risky structures").shortlist]
+    assert "european_rko" in free
+    assert "european_rko" in defined
+    pack = build_pack(view, snapshot.get("EURUSD"), load_config(), structure_constraint="Avoid tail-risky structures")
+    assert all(preference_exclusion_reason(r.structure_id, r.variant, "Avoid tail-risky structures") is None
+               for r in pack.recommended)

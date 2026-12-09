@@ -77,8 +77,9 @@ class ContextRef(Frozen):
     makes parallel tool calls from the host safe: each names its version.
     """
 
-    context_id: str
-    version: int = Field(ge=1)
+    context_id: str = Field(description="As returned by prepare_analysis (its context_id).")
+    version: int = Field(ge=1, description="As returned by prepare_analysis (its context_version). The field here is "
+                                           "'version'.")
 
 
 class ContextMismatch(Frozen):

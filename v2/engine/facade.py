@@ -48,7 +48,7 @@ from v2.contracts.tools import (
     SizingBasis,
 )
 from v2.engine.market import MarketData, engine_version
-from v2.engine.structures import ReadStructure, StructureNotSupported, read_structure
+from v2.engine.structures import ReadStructure, StructureNotSupported, engine_family, public_family, read_structure
 
 DEFAULT_CAPITAL = 100_000_000.0  # base-ccy units; sizing is linear in capital, so rankings do not depend on it
 
@@ -79,6 +79,7 @@ class ResolvedTrade:
     capital: float
     capital_source: str           # "stated" | "default"
     target_rr: float
+    target_rr_source: str         # "default" (3-to-1) | "stated" (the PM asked) | "loss_budget" (set by the PM's amount)
     budget: object | None         # standard_pack.LossBudget
     sizing_spec: object | None
     kelly_fallback: bool
@@ -246,17 +247,19 @@ class EngineFacade:
             capital_source = "stated"
             assumptions.append(Assumption(
                 field="risk.capital", source=sources.get("risk.capital", "host_inline"),
-                statement=f"Capital: {capital:,.0f} {base}{via}, as the PM gave it.",
+                statement=f"Linear-equivalent size: {capital:,.0f} {base}{via}, as the PM gave it.",
             ))
         else:
             capital, capital_source = DEFAULT_CAPITAL, "default"
             assumptions.append(Assumption(
                 field="risk.capital", source="default",
-                statement=(f"Capital: {capital:,.0f} {base}, the default (the PM has not given one). "
+                statement=(f"Linear-equivalent size: {capital:,.0f} {base}, MacroTool's default (the PM has not "
+                           f"given one; they can change it). "
                            f"Every amount scales with it; the ranking does not."),
             ))
 
         target_rr = risk.target_rr
+        target_rr_source = "default" if sources.get("risk.target_rr", "default") == "default" else "stated"
         if risk.loss_budget is not None:
             loss_budget_amount, _ = self._in_base(risk.loss_budget, view.pair, "LOSS_BUDGET_CURRENCY", "loss budget")
             if not magnitude:
@@ -266,6 +269,7 @@ class EngineFacade:
                 # The engine's budget is capital × stop distance and stop = move / R:R,
                 # so a stated budget fixes the R:R exactly.
                 target_rr = (magnitude / 100.0) * capital / loss_budget_amount
+                target_rr_source = "loss_budget"
                 assumptions.append(Assumption(
                     field="risk.loss_budget", source=sources.get("risk.loss_budget", "host_inline"),
                     statement=(f"Each structure is sized so its modelled loss at the stop is "
@@ -274,8 +278,10 @@ class EngineFacade:
         else:
             assumptions.append(Assumption(
                 field="risk.target_rr", source=sources.get("risk.target_rr", "default"),
-                statement=(f"Loss budget set from a reward:risk of {target_rr:g}: the stop is "
-                           f"1/{target_rr:g} of the move to target, from the forward."),
+                statement=(f"Loss budget set from a reward:risk of {target_rr:g} to 1"
+                           + (" (MacroTool's default; changed only if the PM asks)"
+                              if target_rr_source == "default" else " (the PM's ratio)")
+                           + f": the stop is 1/{target_rr:g} of the move to target, from the forward."),
             ))
 
         dist = risk.distribution
@@ -323,7 +329,8 @@ class EngineFacade:
                                   message=f"Market data is an illustrative snapshot dated {as_of}, not live prices."))
         return ResolvedTrade(
             inputs=inputs, pair=view.pair, base_ccy=base, trade_view=trade_view, setup=setup,
-            capital=capital, capital_source=capital_source, target_rr=target_rr, budget=budget,
+            capital=capital, capital_source=capital_source, target_rr=target_rr,
+            target_rr_source=target_rr_source, budget=budget,
             sizing_spec=sizing_spec,
             kelly_fallback=kelly_fallback, frame=frame, resolved_view=resolved_view,
             market_fields=market_fields, assumptions=assumptions, notices=notices,
@@ -358,16 +365,26 @@ class EngineFacade:
                   if method == "fixed_loss" and trade.budget is not None else None)
         cap_words = f"{trade.capital:,.0f} {base}" + (
             f" ({given.amount:,.0f} {given.currency} converted at spot)" if given else "") + (
-            " (default: the PM has not given a capital)" if trade.capital_source == "default" else "")
+            " (MacroTool's default; the PM can give their own)" if trade.capital_source == "default" else "")
         if method == "kelly":
             how = f"fractional Kelly (λ {risk.kelly_lambda:g}) on the stated distribution"
         elif budget is not None:
             how = f"a loss budget of {budget.amount:,.0f} {base} per structure"
+            if trade.target_rr_source == "loss_budget":
+                how += ", as the PM gave it"
+            else:
+                how += f", set for {_ratio(trade.target_rr)} reward to risk on the move to the target" + (
+                    " (MacroTool's default; the PM can ask for a different ratio)"
+                    if trade.target_rr_source == "default" else " (the PM's ratio)")
         else:
             how = "no loss budget (no target away from the forward), so structures are unsized"
+        fixed = method == "fixed_loss" and budget is not None
         return SizingBasis(
             capital=capital, capital_source=trade.capital_source, capital_as_given=given, method=method,
-            loss_budget=budget, statement=f"Sized on capital of {cap_words}: {how}.",
+            loss_budget=budget, reward_to_risk=trade.target_rr if fixed else None,
+            reward_to_risk_source=trade.target_rr_source if fixed else None,
+            statement=(f"Sized on a linear-equivalent size of {cap_words}: {how}." if method == "fixed_loss"
+                       else f"Sized on a bankroll of {cap_words}: {how}."),
         )
 
     def market_evidence(self, trade: ResolvedTrade, stamp: Stamp) -> MarketEvidence:
@@ -488,7 +505,7 @@ class EngineFacade:
             except Unsupported as e:
                 name = spec.label or spec.family or spec.grammar or "structure"
                 notices.append(Notice(code=e.code, severity="error", message=f"{name}: {e.message}"))
-                exclusions.append(Exclusion(family=spec.family or "requested", reason_code=_exclusion_code(e.code),
+                exclusions.append(Exclusion(family=engine_family(spec.family) or "requested", reason_code=_exclusion_code(e.code),
                                             reason=e.message))
 
         if include_vanilla:
@@ -505,7 +522,8 @@ class EngineFacade:
         basis = None
         if n_alt:
             from v2.engine.structures import supported_families
-            unknown = [f for f in families if f not in supported_families()]
+            unknown = [f for f in families if public_family(engine_family(f)) not in supported_families()]
+            families = tuple(engine_family(f) for f in families)
             if unknown:
                 notices.append(Notice(code="UNKNOWN_FAMILY", severity="warning", message=(
                     f"Not a MacroTool family: {', '.join(unknown)}. Supported: {', '.join(supported_families())}.")))
@@ -571,7 +589,8 @@ class EngineFacade:
                 standing=standing[rank - 1], drivers=explain.driver_roles(driver_contribs(s.scenario.score)),
                 **risk[rank - 1],
             ))
-        exclusions = [e.model_copy(update={"family_name": _family_name(e.family)}) for e in exclusions]
+        exclusions = [e.model_copy(update={"family": public_family(e.family), "family_name": _family_name(e.family)})
+                      for e in exclusions]
         return scenario_set, candidates, exclusions, basis, notices, spec_by_id
 
     def scenario_lens(self, trade: ResolvedTrade) -> ScenarioLens | None:
@@ -777,7 +796,7 @@ class EngineFacade:
         return StructureEvidence(
             evidence_id=evidence_id, context_id=stamp.context_id, context_version=stamp.context_version,
             pricing_key=stamp.pricing_key,
-            family=s.family, family_name=_family_name(s.family), label=s.label, legs=legs, barrier=v.barrier,
+            family=public_family(s.family), family_name=_family_name(s.family), label=s.label, legs=legs, barrier=v.barrier,
             premium=money(v.net_premium_pct), premium_pct=v.net_premium_pct * 100.0,
             quoted_premium_pct=s.spec.quoted_premium_pct if s.spec else None,
             is_zero_cost=v.is_zero_cost,
@@ -897,6 +916,11 @@ def target_precision_exclusion_reason(trade: ResolvedTrade, family: str, variant
 
 _PREF_CODES = {"pm_tail_constraint": "tail", "pm_overshoot_participation": "keep paying past the target",
                "pm_target_precision": "make money at the target", "pm_structure_constraint": "structure type"}
+
+
+def _ratio(rr: float) -> str:
+    """3.0 → '3-to-1'; 2.5 → '2.5-to-1'."""
+    return f"{rr:.3g}-to-1"
 
 
 def _family_name(family: str) -> str:

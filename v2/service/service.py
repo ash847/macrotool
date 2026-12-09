@@ -610,13 +610,15 @@ def _summary(trade: ResolvedTrade) -> str:
              "higher_spot": "no open tail if spot rises", "both": "no open tail on either side",
              "against_view": "no open tail against the view", "with_view": "no open tail with the view"}
     sizing = ("fractional Kelly on your stated distribution" if trade.sizing_spec is not None
-              else f"a fixed loss budget (reward:risk {trade.target_rr:.3g})")
+              else f"a fixed loss budget set for {trade.target_rr:.3g}-to-1 reward to risk"
+              + {"default": " (the default; ask for a different ratio to change it)", "stated": " (your ratio)",
+                 "loss_budget": " (from your loss amount)"}[trade.target_rr_source])
     return (f"{rv.pair} {move} {target} by {rv.expiry:%d %b %Y}, priced with "
             f"{rv.option_side}s against the forward. Objective: {obj.primary_objective.lower()}; "
             f"structures: {obj.structure_constraint.lower()}; {tails[obj.tail_constraint]}; "
             + ("must keep paying if spot runs past the target; " if obj.participate_beyond_target else "")
             + ("must make money at the target itself; " if obj.pay_at_target else "")
-            + f"management: {obj.trade_management.lower()}. Sized to {sizing}, on capital of "
+            + f"management: {obj.trade_management.lower()}. Sized to {sizing}, on a linear-equivalent size of "
             + f"{trade.capital:,.0f} {trade.base_ccy}"
             + (" (the default; give yours to change it)." if trade.capital_source == "default" else "."))
 
