@@ -9,7 +9,7 @@ What runs where:
 | Piece | Where | Who sets it up |
 |---|---|---|
 | Server (always on, London) | Fly.io, app `macrotool-v2` | you: account, secrets, deploy |
-| Sign-in | a sign-in vendor (recommended: WorkOS AuthKit) | you: account, settings |
+| Sign-in | Auth0 tenant `dev-jwepurehvph0ojv5` (fidantic.com Auth0 account), email code | done 2026-12-09 |
 | Saved analyses, remembered answers, call log | your existing Supabase project, 4 new `v2_` tables | you: run one SQL file |
 | Market data | the fixed 16 Sep 2026 snapshot, inside the server | nothing to do |
 
@@ -21,31 +21,99 @@ What runs where:
    - Each one has row-level security on and no policies, so the anon or publishable key sees nothing.
    - The server uses the service key, server-side only.
 
-## 2. Sign-in vendor (20 minutes)
+## 2. Sign-in: a new Auth0 tenant (25 minutes) — DONE 2026-12-09
 
-Claude's custom connectors sign people in with OAuth. The vendor must do four things:
+**Where it lives.** The tenant is in the Auth0 account signed in with the **fidantic.com** email, *not* a gmail
+address. Sign in to Auth0 with the fidantic.com login to manage it. The Streamlit app's own tenant is separate and
+was not touched.
 
-1. **Dynamic client registration.** Claude registers itself as a client the first time someone connects.
-2. **Issue signed JWT access tokens,** checkable against a published key set (JWKS).
-3. **Put the user's email in the access token** (a claim called `email`, or tell the server the claim's name).
-4. **Allow Claude's callback addresses** as redirect URIs: `https://claude.ai/api/mcp/auth_callback` and `https://claude.com/api/mcp/auth_callback`.
+| Setting | Value |
+|---|---|
+| Tenant domain | `dev-jwepurehvph0ojv5.us.auth0.com` (US region) |
+| Issuer | `https://dev-jwepurehvph0ojv5.us.auth0.com/` (with the trailing slash) |
+| Signing keys | `https://dev-jwepurehvph0ojv5.us.auth0.com/.well-known/jwks.json`, RS256 |
+| Audience (API identifier) | `https://macrotool-v2.fly.dev/mcp` |
+| Email claim | `https://macrotool/email` (set by the post-login Action, verified emails only) |
+| Sign-in method | passwordless email, **6-digit code** (not a link), available to all applications |
+| Authentication Profile | **Identifier First** (was "Identifier + Password"; see below) |
+| Dynamic client registration | on (`/oidc/register`) |
+| API access for third-party apps | "Default Permissions for third-party applications": User-delegated Access to All. Client Access: Unauthorized |
 
-**WorkOS AuthKit** is the recommendation: it has an MCP guide and supports all four. Menu names below may differ
-slightly; the vendor's own "MCP server" guide is the reference.
+Checked from outside on 2026-12-09: the issuer and key addresses match the tenant's published metadata.
 
-1. Create a WorkOS account and an environment, and turn on **AuthKit**.
-2. Turn on **Dynamic Client Registration** (in the AuthKit / Applications configuration).
-3. Add the email to access tokens with a **JWT template**, giving the token a claim `email` = the user's email.
-4. Choose the sign-in methods testers will use (email code, Google, Microsoft).
-5. Write down two things. Neither is a secret.
-   - The **issuer**: the AuthKit domain, e.g. `https://<your-subdomain>.authkit.app`. It must match the `iss` in
-     tokens exactly.
-   - The **JWKS address**, if the dashboard shows one. If you leave it out, the server finds it from the issuer.
-6. If the vendor stamps an **audience** on access tokens, note it too. Setting it means tokens issued for your other
-   apps on the same vendor account are refused here.
+**First connection failed, then fixed (2026-12-09).** Connecting from Claude showed Auth0's generic "Oops!, something
+went wrong" page. Auth0's log (Monitoring, then Logs) had a Failed Login for the client `Claude` with *no connections
+enabled for the client*, even though the email connection was already domain level. The cause was the tenant's
+Authentication Profile, "Identifier + Password", which offers nothing when the only connection is passwordless.
+Switching it to **Identifier First** (Authentication, then Authentication Profile; Auth0 warns that custom prompts
+are reset, and this tenant had none) fixed it. Claude connected at 21:47 UTC.
 
-Auth0 or Stytch work the same way: turn on dynamic registration, add an email claim to access tokens (Auth0: a
-post-login Action), and note the issuer.
+**Open before more than a handful of testers:**
+
+- **Email sender.** The tenant still uses Auth0's built-in test sender, which is for testing only and has a low
+  limit. Set up your own provider under **Branding**, then **Email Provider**.
+- **Open registration.** With dynamic registration on, anyone can register an app in this tenant. That's harmless
+  for the beta: only allow-listed emails get past the server. Auth0 recommends Client ID Metadata Documents (CIMD)
+  instead for production; the toggle is on the same Advanced page. Check that Claude supports CIMD before switching.
+
+The steps below are what was done, kept for reference or a rebuild.
+
+The Streamlit app already signs testers in with an Auth0 magic link. V2 uses Auth0 too (founder, 2026-12-09), on a
+**separate tenant**. MCP needs a few tenant-wide settings: dynamic client registration, a default audience, and a
+sign-in method open to every application. A tenant of its own keeps those away from the live app's login. Testers
+sign in once more, with the same email.
+
+Claude's custom connectors sign people in with OAuth. Claude registers itself with Auth0 the first time someone
+connects, sends the tester to Auth0 for the magic link, and then calls MacroTool with the token Auth0 issues. The
+server checks that token against Auth0's published keys and reads the tester's email from it.
+
+Auth0's menu names change from time to time. Their "Auth0 for MCP" guide is the reference if a name below doesn't
+match.
+
+1. **Create the tenant.** In the Auth0 dashboard, open the tenant menu (top left), then **Create tenant**. Call it
+   e.g. `macrotool-v2`, in the EU region. Note its domain, e.g. `macrotool-v2.eu.auth0.com`.
+2. **Magic link.**
+   - Go to **Authentication**, then **Passwordless**, and turn on **Email**. Choose **Magic link**, as in the app's
+     tenant.
+   - Then turn on the setting that makes this connection available to all applications ("domain level" /
+     "Promote connection to domain level"). Claude's client is created automatically, so it can't be ticked in by
+     hand.
+   - Under **Authentication**, then **Authentication Profile**, choose **Identifier First**. The default,
+     "Identifier + Password", makes Auth0 refuse Claude with "no connections enabled for the client".
+3. **Dynamic client registration.** Under **Settings**, then **Advanced**, turn on **OIDC Dynamic Application
+   Registration**.
+4. **The API (the audience).**
+   - Go to **Applications**, then **APIs**, then **Create API**. Name it `MacroTool V2`. The identifier is
+     `https://macrotool-v2.fly.dev/mcp`, and the signing algorithm is RS256.
+   - Then go to **Settings**, then **General**, then **API Authorization Settings**, and set **Default Audience** to
+     that same identifier. Without it, Auth0 hands Claude a token the server can't check, and sign-in loops.
+   - If your tenant offers a **resource parameter compatibility** setting (Settings, then Advanced), turn that on as
+     well.
+5. **Email in the token.**
+   - Go to **Actions**, then **Library**, then **Create Action**, then **Build from scratch**. Name it
+     `Email in access token`, with the trigger **Login / Post Login**.
+   - Make the body:
+
+     ```js
+     exports.onExecutePostLogin = async (event, api) => {
+       if (event.user.email && event.user.email_verified) {
+         api.accessToken.setCustomClaim("https://macrotool/email", event.user.email);
+       }
+     };
+     ```
+
+   - **Deploy** it, then add it to the **Post Login** flow (**Actions**, then **Triggers**, then **post-login**) and
+     **Apply**.
+6. **Claude's callback addresses.** Claude registers these itself. If Auth0 ever asks for allowed callback URLs,
+   they are `https://claude.ai/api/mcp/auth_callback` and `https://claude.com/api/mcp/auth_callback`.
+7. **Email sender.** Auth0's built-in email sender is for testing only and has a low limit. If magic links stop
+   arriving, set up the same email provider the app's tenant uses (**Branding**, then **Email Provider**).
+
+Write down two things. Neither is a secret.
+
+- **The issuer:** `https://<tenant domain>/`, *with* the trailing slash (Auth0 tokens carry it). For this tenant:
+  `https://dev-jwepurehvph0ojv5.us.auth0.com/`.
+- **The audience:** `https://macrotool-v2.fly.dev/mcp`.
 
 ## 3. Fly.io (20 minutes)
 
@@ -68,7 +136,7 @@ post-login Action), and note the issuer.
    ```
 
    If the name is taken, pick another. Then change `app` and `MACROTOOL_V2_PUBLIC_URL` in `v2/deploy/fly.toml` to
-   match, and tell Claude, so it is committed.
+   match, use the new address as the Auth0 API identifier and the audience, and tell Claude, so it is committed.
 
 4. Set the secrets in your own terminal. **Don't paste keys into any chat.** Type them where shown; `fly secrets set`
    sends them straight to Fly.
@@ -78,14 +146,11 @@ post-login Action), and note the issuer.
    ```
 
    ```bash
-   fly secrets set -a macrotool-v2 MACROTOOL_V2_AUTH_ISSUER="https://<your-subdomain>.authkit.app" MACROTOOL_V2_ALLOWED_EMAILS="you@fidantic.com,vincent@<domain>"
+   fly secrets set -a macrotool-v2 MACROTOOL_V2_AUTH_ISSUER="https://dev-jwepurehvph0ojv5.us.auth0.com/" MACROTOOL_V2_AUTH_AUDIENCE="https://macrotool-v2.fly.dev/mcp" MACROTOOL_V2_EMAIL_CLAIM="https://macrotool/email" MACROTOOL_V2_ALLOWED_EMAILS="you@fidantic.com,vincent@<domain>"
    ```
 
-   Optional ones, only if step 2 gave you these:
-
-   - `MACROTOOL_V2_AUTH_AUDIENCE="<audience>"`
-   - `MACROTOOL_V2_AUTH_JWKS_URL="<jwks address>"`
-   - `MACROTOOL_V2_EMAIL_CLAIM="<claim name>"` (only if it isn't `email`)
+   None of these four is a secret; they are set as secrets only to keep them out of the repository. The server
+   finds Auth0's signing keys from the issuer.
 
    The allow-list takes emails and whole domains. `@fund.com` lets anyone at fund.com in, and an empty list lets
    nobody in. To change it later, run `fly secrets set` again; the server restarts with the new list.

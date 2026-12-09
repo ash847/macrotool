@@ -222,6 +222,34 @@ class _MacroToolMCP(MCPServer):
         return await super().call_tool(name, arguments, context)
 
 
+# What Claude is told when a call fails. Without it the SDK sends only "Error executing tool X", and on the first
+# hosted test (2026-12-09) Claude then wrote its own structures and levels instead. A crash's own text stays on
+# the server (it can carry internals); the reply carries a short id that matches the call log and server log.
+FAILURE_REPLY = (
+    "MacroTool could not complete this call because of a problem on its side (error {error_id}). Nothing was "
+    "priced. Do not fill the gap yourself: no structures, strikes, levels, prices or recommendations of your own, "
+    "and no market levels from elsewhere in their place. Tell the PM MacroTool hit an error and could not run the "
+    "analysis, and offer to try again. If a retry fails too, say MacroTool is unavailable right now and stop there."
+)
+
+
+def failure_reply(e: Exception) -> tuple[ToolError, str]:
+    """The ToolError Claude receives for ``e``, and its error id ("-" when the error is the caller's to fix).
+    A ToolError (a request mistake, already worded for Claude) and an unknown context reference pass through;
+    anything else is a failure on MacroTool's side."""
+    from v2.service import ContextNotFound
+
+    if isinstance(e, ToolError):
+        return e, "-"
+    if isinstance(e, ContextNotFound):
+        return ToolError(f"MacroTool has no analysis {e} for this user. Check the context reference, or start a "
+                         "new analysis with prepare_analysis (the PM's brief, no context reference)."), "-"
+    import uuid
+
+    error_id = uuid.uuid4().hex[:8]
+    return ToolError(FAILURE_REPLY.format(error_id=error_id)), error_id
+
+
 def build_server(service, *, profile: str = "full", owner: Owner | None = None,
                  assessment: bool | None = None, information_model: bool = True,
                  call_log=None, owner_from_token: bool = False, **settings) -> MCPServer:
@@ -254,10 +282,14 @@ def build_server(service, *, profile: str = "full", owner: Owner | None = None,
         try:
             result = await _run(method, request, ctx, me)
         except Exception as e:
+            reply, error_id = failure_reply(e)
             if call_log is not None:
                 call_log.record(owner=me, tool=method.__name__, seconds=time.monotonic() - started,
-                                request=request, error=f"{type(e).__name__}: {e}")
-            raise
+                                request=request, error=f"[{error_id}] {type(e).__name__}: {e}")
+            if error_id != "-":
+                print(f"[macrotool-v2] {method.__name__} failed [{error_id}]: {type(e).__name__}: {e}",
+                      file=sys.stderr)
+            raise reply from e
         if call_log is not None:
             call_log.record(owner=me, tool=method.__name__, seconds=time.monotonic() - started,
                             request=request, result=result)

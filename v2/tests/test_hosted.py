@@ -134,3 +134,27 @@ def test_the_call_log_never_breaks_a_call():
     log = CallLog(Broken(), server="test")
     log.record(owner=owner_for_email("pm@fund.com"), tool="x", seconds=0.1)
     log.flush()
+
+
+def test_an_auth0_shaped_token_signs_in():
+    # Founder 2026-12-09: Auth0 tenant. Its issuer ends in "/", the email is a namespaced claim set by a post-login
+    # Action, and "aud" is a list (the API plus /userinfo) when the openid scope is asked for.
+    iss = "https://macrotool-v2.eu.auth0.com/"
+    claims = {"iss": iss, "aud": [AUD, iss + "userinfo"], "sub": "email|abc", "exp": int(time.time()) + 600,
+              "scope": "openid email", "azp": "dcr-client", "https://macrotool/email": "PM@Fund.com"}
+    token = jwt.encode(claims, KEY, algorithm="RS256", headers={"kid": "k1"})
+    v = JwtVerifier(issuer=iss, audience=AUD, allowed=AllowList.parse("pm@fund.com"), jwk_client=_Jwks(),
+                    email_claim="https://macrotool/email")
+    t = v.verify(token)
+    assert t is not None and t.claims["email"] == "pm@fund.com" and t.client_id == "dcr-client"
+    assert JwtVerifier(issuer=iss.rstrip("/"), audience=AUD, allowed=AllowList.parse("pm@fund.com"),
+                       jwk_client=_Jwks(), email_claim="https://macrotool/email").verify(token) is None
+
+
+def test_the_advertised_issuer_keeps_auth0s_trailing_slash(monkeypatch):
+    from v2.mcp_adapter.auth import auth_settings
+    monkeypatch.setenv("MACROTOOL_V2_AUTH_ISSUER", "https://macrotool-v2.eu.auth0.com/")
+    monkeypatch.setenv("MACROTOOL_V2_PUBLIC_URL", "https://macrotool-v2.fly.dev")
+    a = auth_settings()
+    assert str(a.issuer_url) == "https://macrotool-v2.eu.auth0.com/"
+    assert str(a.resource_server_url) == "https://macrotool-v2.fly.dev/mcp"

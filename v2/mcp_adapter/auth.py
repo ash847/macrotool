@@ -1,6 +1,6 @@
 """Sign-in for the hosted server (founder 2026-12-09: a sign-in vendor; identity = email, tenant = email domain).
 
-The server is an OAuth *resource server*: the vendor (WorkOS AuthKit, Auth0, Stytch, …) signs the tester in and
+The server is an OAuth *resource server*: the vendor (Auth0 for MacroTool V2, a tenant of its own; any OAuth vendor issuing JWTs works) signs the tester in and
 issues a signed access token (a JWT). Claude sends it on every request; this module checks it against the vendor's
 published keys (JWKS), its issuer and (when set) its audience, reads the tester's email from it, and refuses anyone
 not on the allow-list. No passwords or vendor secrets live here: only public keys are fetched.
@@ -11,7 +11,7 @@ Settings (environment / Fly secrets):
                                or read from <issuer>/.well-known/openid-configuration when that exists)
   MACROTOOL_V2_AUTH_AUDIENCE   the token audience to require (recommended; unset = not checked)
   MACROTOOL_V2_EMAIL_CLAIM     the claim holding the email (default "email"; vendors may need it added to the
-                               access token, e.g. a WorkOS JWT template or an Auth0 Action)
+                               access token; on Auth0, a post-login Action sets "https://macrotool/email")
   MACROTOOL_V2_ALLOWED_EMAILS  comma-separated emails and/or "@domain.com" entries; empty = nobody gets in
   MACROTOOL_V2_PUBLIC_URL      the server's public address, e.g. https://macrotool-v2.fly.dev
 """

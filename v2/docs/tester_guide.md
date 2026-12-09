@@ -15,12 +15,19 @@ number Claude quotes about a trade comes from MacroTool.
 
 ## Add MacroTool to Claude (once)
 
-1. In Claude (web or desktop), open **Settings**, then **Connectors**.
-   - If your organisation has already added **MacroTool**, click **Connect** next to it.
-   - If not, choose **Add custom connector**, name it `MacroTool`, and use the address
-     `https://macrotool-v2.fly.dev/mcp`.
-2. Sign in with the email address you gave us. Only invited addresses can get in.
+1. In Claude (claude.ai or the desktop app), open **Customize**, then **Connectors**
+   (on the web: `claude.ai/customize/connectors`).
+   - On a **personal plan** (Pro or Max): click **+ Add**, then **Add custom connector**. Enter the address
+     `https://macrotool-v2.fly.dev/mcp`, click **Continue**, name it `MacroTool`, choose **OAuth** as the sign-in
+     method (leave any client ID and secret blank), then **Add**.
+   - On a **Team or Enterprise plan**, members can't add custom connectors. An owner adds it first under
+     **Organization settings**, then **Connectors**, then **Add**, **Custom**, **Web**, with the same address and
+     OAuth. You then find it in **Customize**, then **Connectors**, marked "Custom", and click **Connect**.
+2. Sign in with the email address you gave us. Auth0 emails you a 6-digit code to type in. Only invited addresses
+   can get in.
 3. Approve the access request.
+
+In each new chat, make sure MacroTool is switched on: click **+** in the message box, then **Connectors**.
 
 ## Using it
 
@@ -46,5 +53,7 @@ Give your own size ("on 50m") or ratio if you prefer.
 - **Sign-in fails or loops:** check that you used the invited email, then tell us which address you tried.
 - **A number looks wrong, or Claude says something MacroTool didn't:** note the chat's time and your question and
   send it to us. The log lets us see exactly what MacroTool returned.
-- **Claude doesn't use MacroTool:** check that the connector is switched on for the chat (the tools menu in the
-  message box), and ask explicitly: "use MacroTool".
+- **Claude says MacroTool hit an error:** try once more. If it fails again, send us the time and the error code
+  Claude quotes. Claude shouldn't offer structures or prices of its own when MacroTool fails; if it does, tell us.
+- **Claude doesn't use MacroTool:** check that the connector is switched on for the chat (**+** in the message box,
+  then **Connectors**), and ask explicitly: "use MacroTool".
