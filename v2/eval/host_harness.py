@@ -47,15 +47,7 @@ from v2.eval.guard import RunAuthorisation, authorise_run  # noqa: E402
 HOST_MODEL = "claude-opus-5-5"
 PM_MODEL = "claude-sonnet-5-5"
 RUNS_DIR = Path(__file__).resolve().parent / "runs"
-INFORMATION_MODEL_PATH = Path(__file__).resolve().parents[1] / "public" / "information_model.md"
-
-
-def information_model_text() -> str:
-    """The draft information model as the host would read it: the file without its HTML review comment."""
-    import re
-
-    text = INFORMATION_MODEL_PATH.read_text(encoding="utf-8")
-    return re.sub(r"<!--.*?-->\s*", "", text, flags=re.S).strip()
+from v2.mcp_adapter.server import information_model_text  # noqa: E402  (the server sends it by default now)
 DONE = "<DONE>"
 
 HOST_SYSTEM = """You are Claude, helping a portfolio manager in a chat. You have tools from a connected MCP server.
@@ -220,7 +212,7 @@ class HostHarness:
         tools = asyncio.run(server.list_tools())
         self.tools = [{"name": t.name, "description": t.description, "input_schema": t.input_schema} for t in tools]
         instructions = server.instructions or ""
-        if information_model:  # setup B: the draft information model travels with the server instructions
+        if information_model and information_model_text() not in instructions:  # a server built without it
             instructions += "\n\n" + information_model_text()
         # Claude apps tell the model today's date; so does the harness (the MacroTool service uses the same clock).
         self.system = HOST_SYSTEM.format(instructions=instructions, today=f"{today or date.today():%A %d %B %Y}")
@@ -394,8 +386,11 @@ def main(argv=None) -> int:
     ap.add_argument("--max-host-calls", type=int, default=40, help="Per case")
     ap.add_argument("--prices", type=Path, help='JSON {model: {"input","output","cache_write","cache_read"}} USD/MTok')
     ap.add_argument("--secrets", default=os.environ.get("MACROTOOL_V2_SECRETS"))
-    ap.add_argument("--information-model", action="store_true",
-                    help="Append the draft public/information_model.md to the server instructions")
+    ap.add_argument("--no-information-model", dest="information_model", action="store_false",
+                    help="Leave public/information_model.md out of the server instructions (the 2026-12-09 setup A)")
+    ap.add_argument("--questions", choices=("with_results", "before_results"), default="with_results",
+                    help="Full profile: list the specialist questions with the results (default) or ask them in "
+                         "prepare_analysis (the 2026-12-09 setup A)")
     args = ap.parse_args(argv)
 
     auth = authorise_run(dry_run=args.dry_run)          # refuses a real evaluation on placeholder material
@@ -404,8 +399,8 @@ def main(argv=None) -> int:
 
     print(f"{'DRY RUN' if auth.kind == 'dry_run' else 'EVALUATION'} · profile {args.profile} · "
           f"{len(cases)} case(s): {', '.join(c.case_id for c in cases)}")
-    if args.information_model:
-        print("With the draft information model in the server instructions")
+    print(f"Information model in the server instructions: {'yes' if args.information_model else 'no'}"
+          + (f" · questions {args.questions}" if args.profile == "full" else ""))
     print(f"Host {args.host_model} (≤ {args.max_host_calls} calls/case), PM {args.pm_model}"
           + (", assessment model inside assess_trade" if args.profile == "full" else ""))
     if not args.yes:
@@ -419,22 +414,24 @@ def main(argv=None) -> int:
     load_secrets(args.secrets)
     prices = json.loads(args.prices.read_text(encoding="utf-8")) if args.prices else None
     run_id = (datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + f"-{args.profile}"
-              + ("-im" if args.information_model else "") + ("-dry" if args.dry_run else ""))
+              + ("" if args.information_model else "-no-im")
+              + ("-before" if args.profile == "full" and args.questions == "before_results" else "")
+              + ("-dry" if args.dry_run else ""))
     out_dir = RUNS_DIR / run_id
     client = anthropic.Anthropic()
     for case in cases:
-        service = build_service(args.profile)               # fresh contexts per case
+        service = build_service(args.profile, questions=args.questions)   # fresh contexts per case
         assessment_usage = None
         if service.assessment_model is not None:
             assessment_usage = Usage()
             service.assessment_model = _UsageRecordingModel(service.assessment_model, assessment_usage)
         meta = {"host_model": args.host_model, "pm_model": args.pm_model,
-                "information_model": args.information_model,
+                "information_model": args.information_model, "questions": service.questions,
                 "assessment_model": getattr(service.assessment_model, "model_id", None), "run_id": run_id}
-        harness = HostHarness(build_server(service, profile=args.profile), client=client, profile=args.profile,
+        harness = HostHarness(build_server(service, profile=args.profile, information_model=args.information_model),
+                              client=client, profile=args.profile,
                               host_model=args.host_model, pm_model=args.pm_model,
-                              max_host_calls=args.max_host_calls, assessment_usage=assessment_usage,
-                              information_model=args.information_model)
+                              max_host_calls=args.max_host_calls, assessment_usage=assessment_usage)
         rec = harness.run_case(case)
         write_record(rec, auth, out_dir, meta, prices)
         f = rec.facts()

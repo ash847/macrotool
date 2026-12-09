@@ -230,13 +230,18 @@ def test_markdown_without_prices_leaves_cost_blank():
     assert "| host | 1 | 10 | 5 | 0 | 0 |  |" in md
 
 
-def test_setup_b_adds_the_information_model_to_the_host_prompt(market):
+def test_server_sends_the_information_model_unless_told_not_to(market):
     from v2.eval.host_harness import information_model_text
 
-    server = build_server(_service(market), profile="public", owner=ME)
-    plain = HostHarness(server, client=FakeClient([], []), profile="public", host_model="h", pm_model="p")
-    with_im = HostHarness(server, client=FakeClient([], []), profile="public", host_model="h", pm_model="p",
-                          information_model=True)
     text = information_model_text()
     assert text.startswith("# What MacroTool needs to know") and "<!--" not in text
-    assert text not in plain.system and with_im.system.endswith(text + "\n</mcp_server>")
+    default = HostHarness(build_server(_service(market), profile="public", owner=ME), client=FakeClient([], []),
+                          profile="public", host_model="h", pm_model="p")
+    assert default.system.count(text) == 1 and default.system.endswith(text + "\n</mcp_server>")
+    bare = build_server(_service(market), profile="public", owner=ME, information_model=False)
+    assert text not in HostHarness(bare, client=FakeClient([], []), profile="public", host_model="h",
+                                   pm_model="p").system
+    # The harness can still add it to a server built without it, once.
+    added = HostHarness(bare, client=FakeClient([], []), profile="public", host_model="h", pm_model="p",
+                        information_model=True)
+    assert added.system.count(text) == 1

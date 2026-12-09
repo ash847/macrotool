@@ -117,3 +117,11 @@ def test_guidance_fills_an_open_strike_from_macrotool():
     text = GUIDANCE_PATH.read_text(encoding="utf-8")
     assert "use MacroTool's strike, never one of your own" in text
     assert "Don't choose strikes yourself" not in text
+
+
+def test_guidance_sends_no_caps_as_upside_past_target():
+    # Founder 2026-12-09 (information-model question 2): "no caps" and "upside past the target" are one question.
+    from v2.mcp_adapter.server import GUIDANCE_PATH
+    text = GUIDANCE_PATH.read_text(encoding="utf-8")
+    line = next(l for l in text.splitlines() if '"no caps"' in l)
+    assert "participate_beyond_target true" in line

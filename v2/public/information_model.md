@@ -1,6 +1,5 @@
-<!-- DRAFT for founder review (2026-12-09). Not yet wired: guidance.md and the field descriptions will be generated
-     from this file once it is approved. Evidence for every "importance" line: v2/docs/information_model_evidence.md
-     Updated 2026-12-09 with the findings from eight practice conversations (same evidence file). -->
+<!-- Founder-reviewed draft (2026-12-09): Q1/Q2/Q5/Q7 decided. Sent to the host with the guidance as the MCP
+     server instructions (both profiles). Evidence for every "importance" line: v2/docs/information_model_evidence.md -->
 
 # What MacroTool needs to know
 
@@ -10,6 +9,7 @@ MacroTool recommends FX option packages for a PM's view and sizes them. You hold
 
 - **Three things are required: the pair, the expiry and the target.** Nothing runs without them. Everything else is optional: MacroTool uses a stated default and says so. Reward to risk and size (items 9 and 10) are defaults MacroTool sets: state them, don't ask about them.
 - **You decide what else to ask, and when.** Use the PM's tone and patience. A PM who wants a quick look gets one; ask the high-importance questions when the answer is likely to change what you'd show them. Show results first, then ask the questions that could change them: PMs answer just as readily once they can see what is at stake.
+- **MacroTool tells you which questions would change this answer.** Its comparison results list them (would_change), each tested on the engine with what every answer does. For the topics it covers (open-ended loss, upside past the target, paying at the exact target), go by that list rather than the importance ratings below.
 - **Ask only what could change the answer, and say how.** "If you'd rather not be capped, only the plain option remains" is a better question than a bare "do you want upside past the target?".
 - **Don't invent preferences.** Send what the PM said. If you read a preference from looser words ("nothing that can blow up on me" → no open-ended loss either way), confirm it with the PM in your reply. Send only that reading: "keep it clean" is about open-ended loss, not a separate objective (item 11).
 - **An answer that matches the default changes nothing.** Say so, and don't re-run.
@@ -43,10 +43,10 @@ MacroTool recommends FX option packages for a PM's view and sizes them. You hold
 
 ## High importance: these usually change which packages are recommended
 
-### 4. Upside beyond the target
-- **What we want to know:** if spot runs well past the target, does the PM want to keep making money?
+### 4. Upside beyond the target (no caps)
+- **What we want to know:** if spot runs well past the target, does the PM want to keep making money? "No caps" is the same question: both leave only plain options, so ask it once.
 - **Why it matters:** most of the packages that look best at the target give up gains beyond it: they cap the payout, or stop paying once spot passes a level. If the PM wants to keep earning past the target, only plain options remain: simple and open-ended, but usually more expensive.
-- **How PMs say it:** "it could overshoot", "I don't want to be capped", "if it goes, it really goes", "I want to keep making money if it runs through". The other way: "that's roughly where it stops", "upside past there is nice to have, not essential" — both mean no, which is the default.
+- **How PMs say it:** "it could overshoot", "I don't want to be capped", "don't cap my upside", "no caps", "if it goes, it really goes", "I want to keep making money if it runs through". The other way: "that's roughly where it stops", "upside past there is nice to have, not essential" — both mean no, which is the default.
 - **If you don't know:** packages that cap or stop paying past the target are allowed. The target is treated as roughly where the move ends.
 - **If the PM says no** (the move stops there): MacroTool also requires the trade to pay at the target (item 8), unless the PM has said it needn't. Tell the PM.
 - **Importance:** high. It usually changes the top recommendation, and leaves only plain options.
@@ -61,9 +61,9 @@ MacroTool recommends FX option packages for a PM's view and sizes them. You hold
 - **Sent as:** `objectives.tail_constraint`.
 
 ### 6. Simple packages only
-- **What we want to know:** does the PM want to keep to simple packages, or avoid any cap on the payout?
-- **Why it matters:** many of the best-ranked packages combine several options, cap the payout, or switch off past a level. "Simple only" leaves plain options and plain spreads. "No caps" leaves plain options only. Either one usually changes the top recommendation and narrows the choice to one or two kinds of package.
-- **How PMs say it:** "keep it simple", "no exotics", "I need to explain this to risk" (simple only); "don't cap my upside" (no caps); "nothing with a nasty tail", "defined loss only" (fixed, known maximum loss).
+- **What we want to know:** does the PM want to keep to simple packages, or to packages with a fixed, known maximum loss? (No caps on the payout is item 4.)
+- **Why it matters:** many of the best-ranked packages combine several options or switch off past a level. "Simple only" leaves plain options and plain spreads. Either one usually changes the top recommendation and narrows the choice to one or two kinds of package.
+- **How PMs say it:** "keep it simple", "no exotics", "I need to explain this to risk" (simple only); "nothing with a nasty tail", "defined loss only" (fixed, known maximum loss).
 - **If you don't know:** all packages are considered.
 - **Importance:** high.
 - **Sent as:** `objectives.structure_constraint`.

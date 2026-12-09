@@ -137,9 +137,10 @@ _PRIMARY_OBJECTIVE = (
     "What the PM optimises for. 'cheap', 'low premium' = Keep cost low; 'slow or choppy path', 'time decay hurts' = "
     "Hold up if the path is slow/noisy; 'clean risk', 'defined loss' = Keep risk clean. Default Balanced.")
 _STRUCTURE_CONSTRAINT = (
-    "Structure types to steer away from. 'keep it simple', 'no exotics' = Avoid complex structures; 'no caps', "
-    "'don't cap my upside' = Avoid capped structures; 'nothing tail-risky' = Avoid tail-risky structures. For "
-    "open-ended loss on a given side ('no tail either way'), use tail_constraint instead.")
+    "Structure types to steer away from. 'keep it simple', 'no exotics' = Avoid complex structures; 'nothing "
+    "tail-risky', 'defined loss only' = Avoid tail-risky structures. For 'no caps' or 'don't cap my upside' send "
+    "participate_beyond_target true instead (same result). For open-ended loss on a given side ('no tail either "
+    "way'), use tail_constraint.")
 _TRADE_MANAGEMENT = (
     "How the PM will run the trade. 'may take profit early' = May monetise early; 'needs a clean mark', "
     "'mark-to-market matters' = Need defendable mark-to-market. Default Standard hold.")
@@ -153,7 +154,7 @@ _TAIL_CONSTRAINT = (
 _PARTICIPATE = (
     "True = the PM expects spot may run well past the target and wants to participate: only structures whose expiry "
     "payoff keeps rising past the target are recommended. PM words: 'keep making money past the target', 'it could "
-    "overshoot', 'don't cap me'.")
+    "overshoot', 'don't cap me', 'no caps'. Send this, not structure_constraint 'Avoid capped structures', for no caps.")
 _PAY_AT_TARGET = (
     "True = the PM needs to make money if spot finishes exactly at the target: only structures with a positive net "
     "P&L at the target at expiry (premium included) are recommended. PM words: 'it has to pay at the target', "

@@ -83,7 +83,7 @@ def test_a_full_view_is_ready_with_visible_defaults(svc):
     assert r.readiness == "ready_with_defaults" and r.status == "complete"
     assert r.resolved_view.direction == "base_higher" and r.resolved_view.option_side == "call"
     assert {a.field for a in r.safe_defaults} >= {"risk.capital", "risk.sizing_method"}
-    assert "USDBRL higher to 5.6 by 19 Feb 2027" in r.context_summary
+    assert "USDBRL higher to 5.60 by 19 Feb 2027" in r.context_summary
     assert r.versions.engine_config.startswith("cfg-") and r.versions.engine.startswith("eng-")
 
 

@@ -137,7 +137,7 @@ Each case records the initial brief, consequential unknowns, useful questions, r
 
 Use simple tagged case selection initially. Keep service examples separate from evaluation holdouts. Record provenance and permitted usage.
 
-**MVP acceptance.** Selected cases improve expert-reviewed elicitation or assessment compared with the same configuration without them. Holdout cases remain unavailable to the service.
+**MVP acceptance.** Selected cases improve expert-reviewed elicitation or assessment compared with the same configuration without them. Holdout cases remain unavailable to the service. *(Moved past the MVP by the founder, 2026-12-09: the casebook and the critique that uses it come once the service works end to end and is hosted. See "MVP scope and delivery sequence".)*
 
 **Medium-term target.** A maintained proprietary library with retrieval measurement, coverage tracking, controlled updates and separately permissioned customer material. Feedback becomes a proposed case only after review. Return relevant insights rather than unrestricted access to case files.
 
@@ -286,7 +286,7 @@ Separate deterministic checks from expert judgment. Add targeted comparisons wit
 - Fix the rubric, improvement threshold and critical-failure list **before** casebook or holdout cases are written.
 - Use at least one outside PM reviewer on the holdout set. Blind configurations where practical.
 
-**MVP acceptance.** Zero critical financial or context-isolation failures in the release set. D demonstrates useful improvement over both A and C at acceptable cost and latency. If the private layer fails to add value, revise it before expanding it.
+**MVP acceptance.** Zero critical financial or context-isolation failures in the release set. D demonstrates useful improvement over both A and C at acceptable cost and latency. If the private layer fails to add value, revise it before expanding it. *(Moved past the MVP by the founder, 2026-12-09: no graded evaluation and no holdout set for the MVP. The harness stays for dry runs and regression checks.)*
 
 **Medium-term target.** A repeatable release gate covering numerical regressions, private judgment holdouts, real-host workflows, model changes and customer-authorised trials. Measure repeat usage, time saved, expert overrides and willingness to pay. Keep holdouts and expert answers private.
 
@@ -304,6 +304,8 @@ The first complete workflow: a PM submits a supported FX options view or specifi
 | 4 | MCP adapter connected to Claude; standing A/C track starts | Complete workflow and reliable follow-ups |
 | 5 | Four-configuration evaluation | Demonstrated value with understood failures, cost and latency |
 | 6 | Hosted, isolated and entitled service for a controlled pilot | Operational and commercial pilot readiness |
+
+**Founder decision, 2026-12-09: MVP scope.** The private layer is three things: the engine's scenario weighting and scoring, the casebook, and the critique that uses the casebook to improve answers. **The MVP is the scoring plus a smooth conversation** (questions with the results, the information model, stated defaults, inputs the host can find), **working end to end and distributable, including a remote hosted MCP server.** After that: the casebook and the critique, then graded evaluation (rubric, holdout set, outside reviewer, configurations A–D). So the MVP order is Stages 1, 2, 3 (rules-based questions only), 4 and 6; the casebook part of Stage 3 and all of Stage 5 come after. MVP acceptance is the per-component checks in §§1–5 except the casebook (§2) and the graded evaluation (§6). Note: until the server is hosted, the private layer is not private, since a local install carries the whole repo.
 
 Excluded from the first MVP: execution, broad portfolio optimisation, unrestricted product coverage, multiple live feeds and institutional deployment.
 

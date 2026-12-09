@@ -26,12 +26,12 @@ Things only you can supply, all doable offline. They are listed in the order the
 - **Why:** the first version of `assess_trade` needs a checklist to reason from until the casebook grows.
 - **Where:** replace the seed list in `v2/private/assessment/principles.md` and delete its `MACROTOOL-PLACEHOLDER` line (or send the list and engineering will do it).
 
-### 3. D5: may MacroTool ask for a risk budget?
+### 3. D5: may MacroTool ask for a risk budget? — **done 2026-12-09: never ask**; a budget the PM gives is used
 - **Today:** the agent is told never to ask. The proposal is to ask, as a non-blocking question with a stated default.
 - **What happens on your answer:** the question is written and switched off (`risk_budget` in `v2/private/elicitation/rules.json`). "Yes" switches it on.
 - **Answer:** yes / no / yes, but only when …
 
-### 4. D6: how you think about the path, and what it should change
+### 4. D6: how you think about the path, and what it should change — **parked past the MVP (founder, 2026-12-09)**: vocabulary kept, not asked, recorded only if the PM states it
 - **What:** confirm or change the vocabulary (early / steady / late / choppy / no view). Then, for each, say in words which scenarios should matter more. For example: "early → the 2-week and 25% rows matter more; late → expiry matters most; choppy → penalise structures that lose on a dip".
 - **Why:** the path question is written but off, because today nothing in the engine reacts to a path answer. Your words become scenario weighting that V2 applies, without touching the app's weights.
 
@@ -41,11 +41,11 @@ Things only you can supply, all doable offline. They are listed in the order the
 ## Before Stage 4 (connecting to Claude)
 
 ### 6. Remaining Stage 1 decisions: agree or change each (details in `03_stage1_decisions.md`)
-- **D1:** prompt classification; check items #12–13, #15, #19, #33 in `01_prompt_inventory.md`.
-- **D2:** which question and assessment fields reach Claude (already built as proposed; confirm).
-- **D4:** cost and latency bounds per call. Today's numbers: `prepare_analysis` takes about 3–6 s with the questions check.
-- **D7:** target ranges stay "unsupported, give a point target" until there's demand.
-- **D9:** the one-paragraph trade summary Claude shows the PM to confirm. Look at an example in `04_stage2.md` and say if the tone is right.
+- **D1: done 2026-12-09** (founder: accept as drafted).
+- **D2: done 2026-12-09** (founder: confirmed as built, including the would-change answer effects).
+- **D4: done 2026-12-09** (founder): MVP tools make no model calls and each call answers in under 5 s; `assess_trade` bounds wait for the critique.
+- **D7: done 2026-12-09** (founder): ranges stay unsupported; Claude asks for the level the PM would plan around.
+- **D9: done 2026-12-09** (founder): keep the summary, tidied: no objective or management line, restrictions named only when set, target as quoted.
 
 ### 6a. Context mismatches (plan decision point, Stage 4) — DONE 2026-12-04
 - **What:** when the trade MacroTool holds and what Claude restates differ (e.g. MacroTool has target 5.60, Claude sends 5.50), what should Claude do?

@@ -291,6 +291,28 @@ class CompareStructuresRequest(_TradeSelector):
     )
 
 
+class AnswerEffect(Frozen):
+    option_id: str
+    label: str = Field(description="The answer, in MacroTool's wording, filled for this trade.")
+    changes_top_three: bool = Field(description="True if this answer changes which structures make the engine's "
+                                                "top three (a reorder inside it does not count).")
+    top_three: tuple[str, ...] = Field(description="The engine's top three under this answer, in rank order. "
+                                                   "Empty = nothing left to recommend.")
+
+
+class WouldChange(Frozen):
+    """An open question whose answer would change this recommendation. MacroTool tests every answer on the
+    engine before listing it; questions whose answers change nothing are left out."""
+
+    question_id: str = Field(description="Send the PM's answer to prepare_analysis as answers "
+                                         "[{question_id, option_id}] with this context.")
+    wording: str = Field(description="MacroTool's question. Put it in your own words if it reads better.")
+    reason: str
+    default_if_unanswered: str | None = Field(default=None, description="What the current result assumes.")
+    top_three_now: tuple[str, ...] = Field(description="The engine's top three as things stand, in rank order.")
+    effects: tuple[AnswerEffect, ...]
+
+
 class CompareStructuresResult(_AnalysisResult):
     scenarios: ScenarioSet | None = None
     scenario_lens: ScenarioLens | None = None
@@ -303,6 +325,11 @@ class CompareStructuresResult(_AnalysisResult):
         default_factory=dict,
         description="Plain definitions of the terms this result uses (R:R, target distance, stop, "
                     "vanilla baseline, tails...). Relay them when the PM asks what something means.")
+    would_change: tuple[WouldChange, ...] = Field(
+        default=(),
+        description="Open questions whose answer would change the engine's top three for this trade, each with "
+                    "what every answer does. After showing the results, offer the PM the ones worth asking. "
+                    "Only on a stored context.")
 
     @model_validator(mode="after")
     def _ranked(self):

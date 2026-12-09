@@ -3,8 +3,12 @@
 Two profiles, matching the evaluation configurations (plan §6):
 
 * ``full``   (config D): numerical tools + private question selection + ``assess_trade``.
+  Questions come with the results by default (``would_change`` on compare_structures, founder
+  2026-12-09); ``MACROTOOL_V2_QUESTIONS=before_results`` restores asking them in prepare_analysis.
 * ``public`` (config C): the same numerical tools and public guidance only. No
   private question rules, no ``assess_trade``. This is the standing A/C track's C.
+
+Both profiles send the public guidance and the information model as the server instructions.
 
 Run (stdio, for Claude Desktop):
     .venv/bin/python -m v2.mcp_adapter.server --profile full
@@ -42,6 +46,21 @@ from v2.contracts.tools import (  # noqa: E402
 )
 
 GUIDANCE_PATH = Path(__file__).resolve().parents[1] / "public" / "guidance.md"
+INFORMATION_MODEL_PATH = Path(__file__).resolve().parents[1] / "public" / "information_model.md"
+QUESTIONS_ENV = "MACROTOOL_V2_QUESTIONS"
+
+
+def information_model_text() -> str:
+    """The information model as the host reads it: the file without its HTML review comments."""
+    import re
+
+    text = INFORMATION_MODEL_PATH.read_text(encoding="utf-8")
+    return re.sub(r"<!--.*?-->\s*", "", text, flags=re.S).strip()
+
+
+def server_instructions(information_model: bool = True) -> str:
+    text = GUIDANCE_PATH.read_text(encoding="utf-8")
+    return text + ("\n\n" + information_model_text() if information_model else "")
 PROFILES = ("full", "public")
 PROGRESS_EVERY_S = 5
 NO_PRIVATE_QUESTIONS = {"max_questions_per_round": 3, "rules": []}
@@ -100,7 +119,7 @@ def default_owner() -> Owner:
                  user_id=os.environ.get("MACROTOOL_V2_USER", "local-pm"))
 
 
-def build_service(profile: str):
+def build_service(profile: str, questions: str | None = None):
     """The service a profile runs on. Config: Supabase when configured (D8), else local JSON."""
     from v2.engine.config import LocalConfigProvider
     from v2.engine.market import MarketData
@@ -123,6 +142,7 @@ def build_service(profile: str):
         MarketData.load(), config,
         elicitation_rules=None if profile == "full" else NO_PRIVATE_QUESTIONS,
         assessment_model=model,
+        questions=questions or os.environ.get(QUESTIONS_ENV) or "with_results",
     )
 
 
@@ -144,7 +164,7 @@ class _MacroToolMCP(MCPServer):
 
 
 def build_server(service, *, profile: str = "full", owner: Owner | None = None,
-                 assessment: bool | None = None) -> MCPServer:
+                 assessment: bool | None = None, information_model: bool = True) -> MCPServer:
     """An MCP server over ``service``. All calls run as ``owner``. ``assess_trade`` is offered only on the full
     profile with ``assessment`` on (default: the MACROTOOL_V2_ASSESSMENT switch, off)."""
     if assessment is None:
@@ -152,7 +172,7 @@ def build_server(service, *, profile: str = "full", owner: Owner | None = None,
     if profile not in PROFILES:
         raise ValueError(f"profile must be one of {PROFILES}")
     caller = owner or default_owner()
-    server = _MacroToolMCP("macrotool-v2", instructions=GUIDANCE_PATH.read_text(encoding="utf-8"))
+    server = _MacroToolMCP("macrotool-v2", instructions=server_instructions(information_model))
     server.request_models = {"prepare_analysis": PrepareAnalysisRequest, "price_structure": PriceStructureRequest,
                              "compare_structures": CompareStructuresRequest, "assess_trade": AssessTradeRequest}
     lock = asyncio.Lock()  # one engine call at a time (the engine's config pinning is process-wide)

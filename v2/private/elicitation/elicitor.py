@@ -57,6 +57,13 @@ class Candidate:
 
 
 @dataclass
+class Effects:
+    question: Question
+    now: tuple[str, ...]                       # engine's top three as things stand, rank order
+    by_option: dict[str, tuple[str, ...]]      # option_id → top three under that answer
+
+
+@dataclass
 class ElicitationRun:
     questions: list[Question]
     considered: list[Candidate]
@@ -139,8 +146,11 @@ def apply_update(inputs: AnalysisInputs, update: dict) -> AnalysisInputs:
 
 class Elicitor:
     def __init__(self, facade, *, rules: dict | None = None, selector: Selector | None = None,
-                 engine_call_limit: int = 8):
+                 engine_call_limit: int = 8, derive=None):
+        """``derive(inputs, update)``: the service's own consequences of an answer (e.g. "the target is
+        aggressive enough" also turns on paying at the target), so a tested answer is the answer as applied."""
         self.facade = facade
+        self.derive = derive or (lambda inputs, update: inputs)
         self.rules = rules or load_rules()
         self.selector = selector or RulesSelector()
         self.engine_call_limit = engine_call_limit
@@ -173,10 +183,50 @@ class Elicitor:
             needed = len(c.rule["options"])
             if trade.frame is None or calls + needed > self.engine_call_limit:
                 continue  # cannot test: keep it (material unknown), the selector decides
-            c.picks = {o["option_id"]: self._top_picks(apply_update(inputs, o["update"]), depth)
+            c.picks = {o["option_id"]: self._top_picks(self._answered(inputs, o["update"]), depth)
                        for o in c.rule["options"]}
             calls += needed
             c.material = len(set(c.picks.values())) > 1
+
+    def effects(self, inputs: AnalysisInputs, sources: dict, trade, closed_issues: set[str]) -> list[Effects]:
+        """For the open questions, the engine's top three now and under each answer (in rank order). Only
+        questions where some answer changes the top three (as a set) are returned, by rule priority."""
+        from v2.engine.facade import shared_pricing
+
+        if trade.frame is None:
+            return []
+        rules = sorted((r for r in self.rules["rules"]
+                        if r["enabled"] and r["issue"] not in closed_issues and r.get("options")
+                        and TESTED_DEPTH.get(r["materiality"]) is not None
+                        and _applies(r["issue"], inputs, sources, trade.kelly_fallback)),
+                       key=lambda r: (r["priority"], r["issue"]))
+        out, calls = [], 0
+        with shared_pricing():
+            now = self._top_list(inputs)
+            for rule in rules:
+                if calls + len(rule["options"]) > self.engine_call_limit:
+                    continue
+                calls += len(rule["options"])
+                by_option = {o["option_id"]: self._top_list(self._answered(inputs, o["update"])) for o in rule["options"]}
+                if any(set(v) != set(now) for v in by_option.values()):
+                    out.append(Effects(_question(rule, trade), now, by_option))
+        return out
+
+    def _answered(self, inputs: AnalysisInputs, update: dict) -> AnalysisInputs:
+        return self.derive(apply_update(inputs, update), update)
+
+    def _top_list(self, inputs: AnalysisInputs, depth: int = 3) -> tuple[str, ...]:
+        """The engine's top ``depth`` structures for these inputs (vanilla + alternatives), by label, in rank
+        order. Empty if nothing can be recommended."""
+        from v2.engine.facade import Stamp, Unsupported
+
+        try:
+            trade = self.facade.resolve(inputs)
+            _, candidates, _, _, _ = self.facade.compare(
+                trade, (), include_vanilla=True, engine_alternatives=3, stamp=Stamp(None, None, "voi"))
+        except Unsupported:
+            return ()
+        return tuple(c.structure.label for c in candidates[:depth])
 
     def _top_picks(self, inputs: AnalysisInputs, depth: int = 1) -> str:
         """The engine's top ``depth`` structures for these inputs (vanilla + alternatives), by label.

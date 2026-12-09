@@ -1,6 +1,7 @@
 """Input sensitivity (2026-12-09): switch each client-settable input on a set of trades and record what the
 recommendation does. Evidence for v2/public/information_model.md. Run from the repo root:
-    .venv/bin/python v2/eval/input_sensitivity.py <out.json>   (about 3 minutes, local JSON config)
+    .venv/bin/python v2/eval/input_sensitivity.py <out.json> [--supabase]   (about 3 minutes; local JSON config
+    unless --supabase, which reads the live Supabase config via MACROTOOL_V2_SECRETS or ~/.config/macrotool/secrets.toml)
 """
 import itertools, json, math, sys, time
 from datetime import date, datetime, timezone
@@ -19,7 +20,17 @@ from v2.service import MacroToolService
 MD = MarketData.load()
 # Today pinned to the market data date, the day the evidence in information_model_evidence.md was run on;
 # with the real date the 16-Dec-26 USDCNH expiry would be days away (time to expiry counts from today).
-svc = MacroToolService(MD, LocalConfigProvider(), new_id=lambda p: f"{p}-{next(c)}",
+def _provider():
+    if "--supabase" not in sys.argv:
+        return LocalConfigProvider()
+    import os
+    from v2.mcp_adapter.server import load_secrets
+    from v2.engine.config import SupabaseConfigProvider
+    load_secrets(os.environ.get("MACROTOOL_V2_SECRETS") or os.path.expanduser("~/.config/macrotool/secrets.toml"))
+    return SupabaseConfigProvider.from_env()
+
+
+svc = MacroToolService(MD, _provider(), new_id=lambda p: f"{p}-{next(c)}",
                        elicitation_rules={"max_questions_per_round": 3, "rules": []},
                        clock=lambda: datetime.combine(MD.ref.as_of, datetime.min.time(), timezone.utc))
 

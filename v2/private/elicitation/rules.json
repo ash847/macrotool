@@ -82,7 +82,7 @@
     {
       "issue": "risk_budget",
       "enabled": false,
-      "source": "Decision D5 (pending): may MacroTool ask for a risk budget?",
+      "source": "Decision D5, decided by the founder 2026-12-09: never ask. Kept switched off; a budget the PM gives is used.",
       "applies_when": "No capital and no loss budget given.",
       "priority": 30,
       "blocking": false,
@@ -97,7 +97,7 @@
     {
       "issue": "expected_path",
       "enabled": false,
-      "source": "Agent prompt inventory #16 (path is not specified by target + horizon). Vocabulary is decision D6 (pending).",
+      "source": "Agent prompt inventory #16 (path is not specified by target + horizon). Vocabulary is decision D6: parked past the MVP by the founder, 2026-12-09 (vocabulary kept, question off).",
       "applies_when": "Expected path unspecified.",
       "priority": 15,
       "blocking": false,

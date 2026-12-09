@@ -33,7 +33,9 @@ from v2.contracts.tools import (
     AssessTradeResult,
     Budget,
     CompareStructuresRequest,
+    AnswerEffect,
     CompareStructuresResult,
+    WouldChange,
     PrepareAnalysisRequest,
     PrepareAnalysisResult,
     PriceStructureRequest,
@@ -117,9 +119,17 @@ def wall_clock() -> datetime:
 class MacroToolService:
     def __init__(self, market: MarketData, config: ConfigProvider, store=None, *,
                  clock: Callable[[], datetime] | None = None, new_id: Callable[[str], str] | None = None,
-                 elicitation_rules: dict | None = None, assessment_model=None):
+                 elicitation_rules: dict | None = None, assessment_model=None,
+                 questions: str = "before_results"):
+        """``questions``: "before_results" = prepare_analysis returns the specialist questions whose answer
+        would change the top three; "with_results" (founder, 2026-12-09) = prepare_analysis asks none of them,
+        and compare_structures lists them (``would_change``) with what each answer does."""
         from v2.service.store import InMemoryStore
 
+        if questions not in ("before_results", "with_results"):
+            raise ValueError("questions must be 'before_results' or 'with_results'")
+        self.questions = questions
+        self._would_change_cache: dict = {}
         self._rules = elicitation_rules
         # None = assessment not configured (no surprise API spend). Production passes
         # v2.private.assessment.AnthropicAssessmentModel().
@@ -275,6 +285,7 @@ class MacroToolService:
                 market=facade.market_evidence(trade, stamp), scenarios=scenarios,
                 scenario_lens=facade.scenario_lens(trade), candidates=tuple(candidates), exclusions=tuple(exclusions), alternatives_basis=basis,
                 definitions=_compare_definitions(trade, candidates, exclusions, notices),
+                would_change=self._would_change(facade, ctx, trade, bundle, today),
                 **self._ctx_fields(ctx, stamp),
             )
         except _Refused as r:
@@ -420,11 +431,13 @@ class MacroToolService:
         defaults = tuple(a for a in trade.assumptions if a.source == "default")
 
         # Private specialist questions (Stage 3): only those whose answer could change the analysis.
-        from v2.private.elicitation import Elicitor, question_id
-        closed = {r["issue"] for r in self.elicitor_rules()["rules"]
-                  if question_id(r["issue"]) in {a.question_id for a in ctx.answers}}
-        run = Elicitor(facade, rules=self.elicitor_rules()).run(ctx.inputs, ctx.field_sources, trade, closed)
-        questions = tuple(run.questions)
+        # In "with_results" mode they come with compare_structures instead (would_change).
+        questions = ()
+        if self.questions == "before_results":
+            from v2.private.elicitation import Elicitor
+            run = Elicitor(facade, rules=self.elicitor_rules(), derive=_deriver(ctx.field_sources)).run(
+                ctx.inputs, ctx.field_sources, trade, self._closed_issues(ctx))
+            questions = tuple(run.questions)
         if questions:
             self.store.put_elicitation(ElicitationState(context_id=ctx.context_id, version=ctx.version,
                                                         questions=questions))
@@ -437,6 +450,43 @@ class MacroToolService:
             notices=(*notices, *trade.notices), resolved_view=trade.resolved_view, sizing_basis=facade.sizing_basis(trade),
             market=facade.market_evidence(trade, stamp), context_summary=_summary(trade), **common,
         )
+
+    def _closed_issues(self, ctx: AnalysisContext) -> set[str]:
+        from v2.private.elicitation import question_id
+        answered = {a.question_id for a in ctx.answers}
+        return {r["issue"] for r in self.elicitor_rules()["rules"] if question_id(r["issue"]) in answered}
+
+    def _would_change(self, facade: EngineFacade, ctx, trade: ResolvedTrade, bundle, today: date):
+        """Open questions whose answer would change the engine's top three (with_results mode only). Also
+        stored as this version's open questions, so the host can answer them by question id."""
+        if self.questions != "with_results" or ctx is None:
+            return ()
+        from v2.private.elicitation import Elicitor
+        closed = self._closed_issues(ctx)
+        key = (ctx.pricing_key(today), bundle.version, tuple(sorted(closed)),
+               tuple(sorted(ctx.field_sources.items())))
+        effects = self._would_change_cache.get(key)
+        if effects is None:
+            effects = Elicitor(facade, rules=self.elicitor_rules(), derive=_deriver(ctx.field_sources)).effects(
+                ctx.inputs, ctx.field_sources, trade, closed)
+            if len(self._would_change_cache) > 256:
+                self._would_change_cache.clear()
+            self._would_change_cache[key] = effects
+        if not effects:
+            return ()
+        held = self.store.get_elicitation(ctx.context_id, ctx.version, ctx.owner)
+        keep = tuple(q for q in (held.questions if held else ()) if q.issue not in {e.question.issue for e in effects})
+        self.store.put_elicitation(ElicitationState(
+            context_id=ctx.context_id, version=ctx.version,
+            questions=(*keep, *(e.question.model_copy(update={"priority": i}) for i, e in enumerate(effects, 1)))))
+        return tuple(WouldChange(
+            question_id=e.question.question_id, wording=e.question.wording, reason=e.question.reason,
+            default_if_unanswered=e.question.default_if_unanswered, top_three_now=e.now,
+            effects=tuple(AnswerEffect(option_id=o.option_id, label=o.label,
+                                       changes_top_three=set(e.by_option[o.option_id]) != set(e.now),
+                                       top_three=e.by_option[o.option_id])
+                          for o in e.question.options),
+        ) for e in effects)
 
     def elicitor_rules(self) -> dict:
         from v2.private.elicitation import load_rules
@@ -628,6 +678,16 @@ def _idea(facade: EngineFacade, inputs: AnalysisInputs) -> str | None:
 _STATED = {"pm_confirmed", "pm_stated_in_brief", "host_inline", "client_profile"}
 
 
+def _deriver(field_sources: dict):
+    """What an answer does once applied, beyond its own fields: the defaults _apply_updates derives from it."""
+    def derive(inputs: AnalysisInputs, update: dict) -> AnalysisInputs:
+        sources = {**field_sources, **{f"{sec}.{k}": "pm_confirmed" for sec, fields in update.items() for k in fields}}
+        objectives = inputs.objectives.model_dump()
+        _pay_at_target_default(objectives, sources)
+        return inputs.model_copy(update={"objectives": type(inputs.objectives).model_validate(objectives)})
+    return derive
+
+
 def _pay_at_target_default(objectives: dict, sources: dict) -> list[Notice]:
     """'It stops at the target' → must pay at the target (founder, 2026-12-09).
 
@@ -653,27 +713,44 @@ def _pay_at_target_default(objectives: dict, sources: dict) -> list[Notice]:
 
 
 def _summary(trade: ResolvedTrade) -> str:
+    """The one paragraph the host shows the PM to confirm (D9, founder 2026-12-09): the trade, the dates, any
+    restrictions in plain words ("No restrictions." when there are none), then sizing with defaults labelled.
+    Objective and trade management are left out: they change nothing today (information model Q1)."""
+    from v2.service.rounding import level_decimals
+
     rv, inputs = trade.resolved_view, trade.inputs
-    obj, risk = inputs.objectives, inputs.risk
+    obj = inputs.objectives
     move = "higher" if rv.direction == "base_higher" else "lower"
-    target = f"to {rv.target_level:.6g}" if rv.target_level is not None else "(no target level)"
-    tails = {"none": "no tail restriction", "lower_spot": "no open tail if spot falls",
-             "higher_spot": "no open tail if spot rises", "both": "no open tail on either side",
-             "against_view": "no open tail against the view", "with_view": "no open tail with the view"}
+    target = (f"to {_quoted_level(rv.target_level, level_decimals(rv.pair))}" if rv.target_level is not None
+              else "(no target level)")
+    tails = {"lower_spot": "no open tail if spot falls", "higher_spot": "no open tail if spot rises",
+             "both": "no open tail on either side", "against_view": "no open tail against the view",
+             "with_view": "no open tail with the view"}
+    kinds = {"Avoid complex structures": "simple structures only", "Avoid tail-risky structures": "defined loss only",
+             "Avoid capped structures": "no capped structures"}
+    limits = [kinds[obj.structure_constraint]] if obj.structure_constraint in kinds else []
+    limits += [tails[obj.tail_constraint]] if obj.tail_constraint in tails else []
+    limits += ["must keep paying if spot runs past the target"] if obj.participate_beyond_target else []
+    limits += ["must make money at the target itself"] if obj.pay_at_target else []
     sizing = ("fractional Kelly on your stated distribution" if trade.sizing_spec is not None
               else f"a fixed loss budget set for {trade.target_rr:.3g}-to-1 reward to risk"
               + {"default": " (the default; ask for a different ratio to change it)", "stated": " (your ratio)",
                  "loss_budget": " (from your loss amount)"}[trade.target_rr_source])
     today = trade.market_fields["today"]
     return (f"{rv.pair} {move} {target} by {rv.expiry:%d %b %Y} ({rv.horizon_days} days from today, "
-            f"{today:%d %b %Y}), priced with "
-            f"{rv.option_side}s against the forward. Objective: {obj.primary_objective.lower()}; "
-            f"structures: {obj.structure_constraint.lower()}; {tails[obj.tail_constraint]}; "
-            + ("must keep paying if spot runs past the target; " if obj.participate_beyond_target else "")
-            + ("must make money at the target itself; " if obj.pay_at_target else "")
-            + f"management: {obj.trade_management.lower()}. Sized to {sizing}, on a linear-equivalent size of "
-            + f"{trade.capital:,.0f} {trade.base_ccy}"
+            f"{today:%d %b %Y}), priced with {rv.option_side}s against the forward. "
+            + (f"Restrictions: {'; '.join(limits)}. " if limits else "No restrictions. ")
+            + f"Sized to {sizing}, on a linear-equivalent size of {trade.capital:,.0f} {trade.base_ccy}"
             + (" (the default; give yours to change it)." if trade.capital_source == "default" else "."))
+
+
+def _quoted_level(level: float, places: int) -> str:
+    """A level as the market quotes it, without padding: at most ``places`` decimals, at least two
+    (5.6 → 5.60, 1.1805 → 1.1805, 145 → 145.00)."""
+    text = f"{level:.{places}f}"
+    whole, _, frac = text.partition(".")
+    frac = frac.rstrip("0")
+    return f"{whole}.{frac.ljust(2, '0')}"
 
 
 # --- mismatch helpers ---------------------------------------------------------------
