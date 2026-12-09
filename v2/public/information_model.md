@@ -25,9 +25,10 @@ MacroTool recommends FX option packages for a PM's view and sizes them. You hold
 ### 2. The expiry
 - **What we want to know:** when the view should have played out: a date or a tenor.
 - **Why it matters:** sets the time the packages have to work, and so their cost and the size of the move they need.
-- **How PMs say it:** "by March", "3 months", "year-end", "into the election". Turn a named event into a date and say which date you used.
+- **How PMs say it:** "by March", "3 months", "year-end", "into the election". Turn a named event into a date and say which date you used. A month or season alone ("mid-March", "Q1") is not a date: ask which date, suggesting one.
+- **Dates:** a tenor counts from today, not from the date of the market data ("6m" on 9 Dec 2026 is 9 Jun 2027). "By March" means the next March after today. The market data date only says how old the prices are.
 - **If you don't know:** MacroTool can't run.
-- **Sent as:** `view_change.expiry` (a date) or `view_change.horizon_days` (a tenor).
+- **Sent as:** `view_change.expiry` (a date) or `view_change.tenor` ("3m", "6m", "1y"; MacroTool counts it from today).
 
 ### 3. The target
 - **What we want to know:** where the PM thinks spot will be at expiry: a level, or a move from today.

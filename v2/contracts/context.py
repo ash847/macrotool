@@ -23,8 +23,9 @@ direction. Changing the pair or the stated direction starts a NEW context with
 ``derived_from`` pointing at the old one; it is not a revision.
 
 The view stores an absolute expiry date and an absolute target, never horizon
-days, so a saved view means the same trade as time passes; the clock is the
-snapshot date, not wall-clock time.
+days, so a saved view means the same trade as time passes. Three dates stay apart
+(``v2.engine.dates``): today is the clock (tenors and time to expiry count from it),
+the expiry is stored, and the market data date only says how old the data is.
 """
 
 from __future__ import annotations
@@ -34,7 +35,7 @@ import json
 from datetime import date, datetime
 from typing import Annotated, Literal, Union
 
-from pydantic import Field, model_validator
+from pydantic import Field, field_validator, model_validator
 
 from v2.contracts.common import ContextRef, Frozen, Money, Source
 from v2.contracts.elicitation import Answer
@@ -100,7 +101,8 @@ SizingMethod = Literal["fixed_loss", "kelly"]
 
 class SnapshotRef(Frozen):
     snapshot_id: str
-    as_of: date = Field(description="The analysis clock. Horizons are measured from here.")
+    as_of: date = Field(description=(
+        "The date the market data is from. Not the clock: tenors and time to expiry count from today."))
     source: str = Field(description="e.g. 'synthetic', 'authorised:<vendor>'.")
     illustrative: bool = Field(description="True = synthetic or stale; results must say so.")
 
@@ -252,10 +254,12 @@ class ViewUpdate(Frozen):
         "Six letters, base currency first, e.g. EURUSD, USDBRL. A new pair starts a new context; capital and "
         "objectives carry over."))
     expiry: date | None = Field(default=None, description=(
-        "Expiry date, YYYY-MM-DD. For a tenor ('3m', '6 months', '1y') use horizon_days instead."))
-    horizon_days: int | None = Field(default=None, gt=0, description=(
-        "Tenor in calendar days from the market date ('3m' = 91, '6m' = 182, '1y' = 365); resolved to an expiry "
-        "date. This is the field for a tenor or horizon. Give expiry or horizon_days, not both."))
+        "Expiry date, YYYY-MM-DD, when the PM gives a date or an event you have turned into one. For a tenor "
+        "('3m', '6 months', '1y') send tenor instead and let MacroTool count it from today."))
+    tenor: str | None = Field(default=None, description=(
+        "A tenor in the PM's terms: '2w', '3m', '6m', '1y' (also '6 months', '45d'). MacroTool counts it from TODAY "
+        "in calendar months (6m from 9 Dec 2026 = 9 Jun 2027; a weekend rolls to Monday), never from the market "
+        "data date. Give expiry or tenor, not both."))
     target: Target | None = Field(default=None, description=(
         "An object with a kind: {\"kind\": \"level\", \"level\": 1.25} for a level; {\"kind\": \"move\", \"pct\": 6, "
         "\"direction\": \"base_lower\"} for a % move (from spot); {\"kind\": \"direction\", \"direction\": "
@@ -270,9 +274,15 @@ class ViewUpdate(Frozen):
 
     @model_validator(mode="after")
     def _one_expiry(self):
-        if self.expiry is not None and self.horizon_days is not None:
-            raise ValueError("give expiry or horizon_days, not both")
+        if self.expiry is not None and self.tenor is not None:
+            raise ValueError("give expiry or tenor, not both")
         return self
+
+    @field_validator("tenor")
+    @classmethod
+    def _tenor(cls, v):
+        from v2.engine.dates import normalise_tenor
+        return None if v is None else normalise_tenor(v)
 
 
 class ObjectivesUpdate(Frozen):
@@ -360,13 +370,13 @@ class AnalysisContext(Frozen):
         return self
 
     # Fingerprints decide whether stored evidence still applies to this version.
-    def pricing_key(self) -> str:
-        """Inputs that change prices, scenarios, eligibility or sizing."""
-        return pricing_key_for(self.snapshot.snapshot_id, self.inputs)
+    def pricing_key(self, today: date) -> str:
+        """Inputs that change prices, scenarios, eligibility or sizing, on the day they are priced."""
+        return pricing_key_for(self.snapshot.snapshot_id, self.inputs, today)
 
-    def assessment_key(self) -> str:
+    def assessment_key(self, today: date) -> str:
         """Everything an assessment may depend on, including path, conviction and answers."""
-        return assessment_key_for(self.snapshot.snapshot_id, self.inputs, self.answers)
+        return assessment_key_for(self.snapshot.snapshot_id, self.inputs, today, self.answers)
 
     def revise(self, *, new_version: int, created_at: datetime, inputs: AnalysisInputs,
                answers: tuple[Answer, ...] | None = None,
@@ -397,21 +407,23 @@ class AnalysisContext(Frozen):
         })
 
 
-def pricing_key_for(snapshot_id: str, inputs: AnalysisInputs) -> str:
-    """The pricing fingerprint of inputs on a snapshot — the same for a stored context
-    and for the same inputs sent inline, so their evidence is interchangeable."""
+def pricing_key_for(snapshot_id: str, inputs: AnalysisInputs, today: date) -> str:
+    """The pricing fingerprint of inputs on a snapshot, priced on ``today`` — the same for a stored
+    context and for the same inputs sent inline, so their evidence is interchangeable. Today is in
+    it because time to expiry counts from today: yesterday's prices are not today's."""
     view = inputs.view
     return _digest({
         "snapshot": snapshot_id,
+        "today": today.isoformat(),
         "view": None if view is None else view.model_dump(mode="json", exclude={"expected_path", "conviction"}),
         "objectives": inputs.objectives.model_dump(mode="json"),
         "risk": inputs.risk.model_dump(mode="json"),
     })
 
 
-def assessment_key_for(snapshot_id: str, inputs: AnalysisInputs, answers=()) -> str:
+def assessment_key_for(snapshot_id: str, inputs: AnalysisInputs, today: date, answers=()) -> str:
     return _digest({
-        "pricing": pricing_key_for(snapshot_id, inputs),
+        "pricing": pricing_key_for(snapshot_id, inputs, today),
         "inputs": inputs.model_dump(mode="json"),
         "answers": [a.model_dump(mode="json") for a in answers],
     })

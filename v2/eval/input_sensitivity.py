@@ -17,8 +17,11 @@ from v2.engine.market import MarketData
 ME = Owner(tenant_id="t", user_id="u"); c = itertools.count(1)
 from v2.service import MacroToolService
 MD = MarketData.load()
+# Today pinned to the market data date, the day the evidence in information_model_evidence.md was run on;
+# with the real date the 16-Dec-26 USDCNH expiry would be days away (time to expiry counts from today).
 svc = MacroToolService(MD, LocalConfigProvider(), new_id=lambda p: f"{p}-{next(c)}",
-                       elicitation_rules={"max_questions_per_round": 3, "rules": []})
+                       elicitation_rules={"max_questions_per_round": 3, "rules": []},
+                       clock=lambda: datetime.combine(MD.ref.as_of, datetime.min.time(), timezone.utc))
 
 CASES = [("USDBRL", 5.60, date(2027, 2, 19)), ("USDBRL", 4.85, date(2027, 2, 19)),
          ("EURUSD", 1.25, date(2027, 3, 16)), ("EURUSD", 1.18, date(2027, 3, 16)),

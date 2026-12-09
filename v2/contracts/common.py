@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from datetime import date
 from typing import Literal
 
 from pydantic import BaseModel, ConfigDict, Field, field_validator
@@ -119,6 +120,17 @@ def check_figure_text(text: str, figures: tuple[FigureRef, ...]) -> None:
         raise ValueError("every {fig:n} placeholder needs exactly one FigureRef, and vice versa")
 
 
+class TradeDates(Frozen):
+    """The two dates every result is read against. They are different dates; never use one for the other."""
+
+    today: date = Field(description=(
+        "Today, the trade date. Tenors ('6m') and the option's time to expiry count from here. Read the PM's "
+        "'by March', 'year-end', 'next month' against this date."))
+    market_data_date: date = Field(description=(
+        "The date the market data is from. MacroTool uses it as today's market; it is not the clock. Say it "
+        "when quoting prices from illustrative data."))
+
+
 class ResultEnvelope(Frozen):
     """Fields every result carries (plan §5)."""
 
@@ -127,6 +139,7 @@ class ResultEnvelope(Frozen):
     context_version: int | None = Field(ge=1)
     status: CompletionStatus
     versions: Versions
+    dates: TradeDates | None = Field(default=None, description="Today and the market data date.")
     assumptions: tuple[Assumption, ...] = ()
     notices: tuple[Notice, ...] = ()
     mismatches: tuple[ContextMismatch, ...] = Field(

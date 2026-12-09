@@ -65,7 +65,7 @@ def _inputs(pair, expiry, level, **risk):
 
 
 def _stamp(market, inputs):
-    return Stamp(None, None, pricing_key_for(market.ref.snapshot_id, inputs))
+    return Stamp(None, None, pricing_key_for(market.ref.snapshot_id, inputs, market.ref.as_of))
 
 
 def _agent_pack(market, bundle, trade, **kw):
@@ -101,7 +101,7 @@ def _close(a, b, rel=1e-9):
 
 @pytest.mark.parametrize("pair,expiry,level", VIEWS)
 def test_engine_alternatives_match_the_agent_pack(market, bundle, pair, expiry, level):
-    facade = EngineFacade(market, bundle)
+    facade = EngineFacade(market, bundle, today=market.ref.as_of)
     inputs = _inputs(pair, expiry, level)
     trade = facade.resolve(inputs)
     pack = _agent_pack(market, bundle, trade)
@@ -142,7 +142,7 @@ GRAMMARS = ["1x1 25d/10d", "1x3 25d/10d", "1x2 ATMF/25d", "seagull ATMF/25d/25d"
 @pytest.mark.parametrize("grammar", GRAMMARS)
 def test_priced_structure_matches_the_agent_tool(market, bundle, pair, expiry, level, grammar):
     """The agent's price_structure tool path, number for number."""
-    facade = EngineFacade(market, bundle)
+    facade = EngineFacade(market, bundle, today=market.ref.as_of)
     inputs = _inputs(pair, expiry, level)
     trade = facade.resolve(inputs)
     pack = _agent_pack(market, bundle, trade)
@@ -169,7 +169,7 @@ def test_priced_structure_matches_the_agent_tool(market, bundle, pair, expiry, l
 
 
 def test_typed_slots_price_exactly_like_the_grammar(market, bundle):
-    facade = EngineFacade(market, bundle)
+    facade = EngineFacade(market, bundle, today=market.ref.as_of)
     inputs = _inputs("USDBRL", date(2027, 2, 19), 5.60)
     trade = facade.resolve(inputs)
     stamp = _stamp(market, inputs)
@@ -187,7 +187,7 @@ def test_kelly_sizing_matches_the_agent_pack(market, bundle):
     from analytics.sizing import market_distribution
 
     pair, expiry, level = "USDBRL", date(2027, 2, 19), 5.60
-    facade = EngineFacade(market, bundle)
+    facade = EngineFacade(market, bundle, today=market.ref.as_of)
     trade0 = facade.resolve(_inputs(pair, expiry, level))
     ms = trade0.setup.market_state
     probs, levels = market_distribution(ms.spot, ms.fwd, ms.vol, ms.T)
@@ -213,7 +213,7 @@ def test_kelly_sizing_matches_the_agent_pack(market, bundle):
 
 
 def test_kelly_without_a_distribution_falls_back_to_fixed_loss(market, bundle):
-    facade = EngineFacade(market, bundle)
+    facade = EngineFacade(market, bundle, today=market.ref.as_of)
     trade = facade.resolve(_inputs("USDBRL", date(2027, 2, 19), 5.60, sizing_method="kelly"))
     assert trade.sizing_spec is None and trade.kelly_fallback
     assert "KELLY_NO_DISTRIBUTION" in {n.code for n in trade.notices}
@@ -224,7 +224,7 @@ def test_identical_inputs_give_identical_results(market, bundle):
     spec = StructureSpec(grammar="1x2 25d/10d")
     outs = []
     for _ in range(2):
-        facade = EngineFacade(MarketData.load(), bundle)  # fresh objects each time
+        facade = EngineFacade(m := MarketData.load(), bundle, today=m.ref.as_of)  # fresh objects each time
         trade = facade.resolve(inputs)
         scenarios, candidates, exclusions, basis, notices = facade.compare(
             trade, (spec,), include_vanilla=True, engine_alternatives=3, stamp=_stamp(market, inputs))
@@ -246,8 +246,8 @@ def test_different_config_changes_the_result_and_the_version(market, bundle):
     assert flat.version != bundle.version
 
     inputs = _inputs("USDBRL", date(2027, 2, 19), 5.60)
-    a = EngineFacade(market, bundle).resolve(inputs).frame.weighter.weights
-    b = EngineFacade(market, flat).resolve(inputs).frame.weighter.weights
+    a = EngineFacade(market, bundle, today=market.ref.as_of).resolve(inputs).frame.weighter.weights
+    b = EngineFacade(market, flat, today=market.ref.as_of).resolve(inputs).frame.weighter.weights
     assert a != b
     # Nothing leaks: outside the pin the loaders are back to the process config.
     from knowledge_engine.scenario_weighter import load_scenario_weights_config
@@ -260,7 +260,7 @@ def test_gate_reasons_cover_exactly_the_scorers_ineligible_families(market, bund
     from knowledge_engine.structure_scorer import get_scoring_detail
     from v2.engine.pack_steps import gate_failures
 
-    trade = EngineFacade(market, bundle).resolve(_inputs(pair, expiry, level))
+    trade = EngineFacade(market, bundle, today=market.ref.as_of).resolve(_inputs(pair, expiry, level))
     with pinned_config(bundle):
         ineligible = {r["structure_id"] for r in get_scoring_detail(trade.setup.market_state, constraint)
                       if not r["eligible"]}
@@ -271,7 +271,7 @@ def test_the_butterfly_prices_in_typed_form(market, bundle):
     """1x2x1: same engine pricer as the menu's butterflies; the wing is derived."""
     from analytics.structure_pricer import price_variants
 
-    facade = EngineFacade(market, bundle)
+    facade = EngineFacade(market, bundle, today=market.ref.as_of)
     inputs = _inputs("USDBRL", date(2027, 2, 19), 5.60)
     trade = facade.resolve(inputs)
     spec = StructureSpec(family="1x2x1_spread", slots=(SlotSpec(role="long", anchor=DeltaAnchor(delta=25)),

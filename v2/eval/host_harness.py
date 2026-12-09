@@ -34,7 +34,7 @@ import os
 import sys
 import time
 from dataclasses import asdict, dataclass, field
-from datetime import datetime, timezone
+from datetime import date, datetime, timezone
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
@@ -47,9 +47,19 @@ from v2.eval.guard import RunAuthorisation, authorise_run  # noqa: E402
 HOST_MODEL = "claude-opus-5-5"
 PM_MODEL = "claude-sonnet-5-5"
 RUNS_DIR = Path(__file__).resolve().parent / "runs"
+INFORMATION_MODEL_PATH = Path(__file__).resolve().parents[1] / "public" / "information_model.md"
+
+
+def information_model_text() -> str:
+    """The draft information model as the host would read it: the file without its HTML review comment."""
+    import re
+
+    text = INFORMATION_MODEL_PATH.read_text(encoding="utf-8")
+    return re.sub(r"<!--.*?-->\s*", "", text, flags=re.S).strip()
 DONE = "<DONE>"
 
 HOST_SYSTEM = """You are Claude, helping a portfolio manager in a chat. You have tools from a connected MCP server.
+The current date is {today}.
 
 <mcp_server name="macrotool-v2">
 {instructions}
@@ -200,7 +210,8 @@ class _UsageRecordingModel:
 class HostHarness:
     def __init__(self, server, *, client, profile: str, host_model: str = HOST_MODEL, pm_model: str = PM_MODEL,
                  max_host_calls_per_turn: int = 10, max_host_calls: int = 40, max_pm_replies: int = 3,
-                 host_max_tokens: int = 16000, assessment_usage: Usage | None = None):
+                 host_max_tokens: int = 16000, assessment_usage: Usage | None = None,
+                 information_model: bool = False, today: date | None = None):
         self.server, self.client, self.profile = server, client, profile
         self.host_model, self.pm_model = host_model, pm_model
         self.max_turn, self.max_total, self.max_pm = max_host_calls_per_turn, max_host_calls, max_pm_replies
@@ -208,7 +219,11 @@ class HostHarness:
         self.assessment_usage = assessment_usage
         tools = asyncio.run(server.list_tools())
         self.tools = [{"name": t.name, "description": t.description, "input_schema": t.input_schema} for t in tools]
-        self.system = HOST_SYSTEM.format(instructions=server.instructions or "")
+        instructions = server.instructions or ""
+        if information_model:  # setup B: the draft information model travels with the server instructions
+            instructions += "\n\n" + information_model_text()
+        # Claude apps tell the model today's date; so does the harness (the MacroTool service uses the same clock).
+        self.system = HOST_SYSTEM.format(instructions=instructions, today=f"{today or date.today():%A %d %B %Y}")
 
     # -- host -----------------------------------------------------------------
 
@@ -379,6 +394,8 @@ def main(argv=None) -> int:
     ap.add_argument("--max-host-calls", type=int, default=40, help="Per case")
     ap.add_argument("--prices", type=Path, help='JSON {model: {"input","output","cache_write","cache_read"}} USD/MTok')
     ap.add_argument("--secrets", default=os.environ.get("MACROTOOL_V2_SECRETS"))
+    ap.add_argument("--information-model", action="store_true",
+                    help="Append the draft public/information_model.md to the server instructions")
     args = ap.parse_args(argv)
 
     auth = authorise_run(dry_run=args.dry_run)          # refuses a real evaluation on placeholder material
@@ -387,6 +404,8 @@ def main(argv=None) -> int:
 
     print(f"{'DRY RUN' if auth.kind == 'dry_run' else 'EVALUATION'} · profile {args.profile} · "
           f"{len(cases)} case(s): {', '.join(c.case_id for c in cases)}")
+    if args.information_model:
+        print("With the draft information model in the server instructions")
     print(f"Host {args.host_model} (≤ {args.max_host_calls} calls/case), PM {args.pm_model}"
           + (", assessment model inside assess_trade" if args.profile == "full" else ""))
     if not args.yes:
@@ -399,7 +418,8 @@ def main(argv=None) -> int:
 
     load_secrets(args.secrets)
     prices = json.loads(args.prices.read_text(encoding="utf-8")) if args.prices else None
-    run_id = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + f"-{args.profile}" + ("-dry" if args.dry_run else "")
+    run_id = (datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%SZ") + f"-{args.profile}"
+              + ("-im" if args.information_model else "") + ("-dry" if args.dry_run else ""))
     out_dir = RUNS_DIR / run_id
     client = anthropic.Anthropic()
     for case in cases:
@@ -409,10 +429,12 @@ def main(argv=None) -> int:
             assessment_usage = Usage()
             service.assessment_model = _UsageRecordingModel(service.assessment_model, assessment_usage)
         meta = {"host_model": args.host_model, "pm_model": args.pm_model,
+                "information_model": args.information_model,
                 "assessment_model": getattr(service.assessment_model, "model_id", None), "run_id": run_id}
         harness = HostHarness(build_server(service, profile=args.profile), client=client, profile=args.profile,
                               host_model=args.host_model, pm_model=args.pm_model,
-                              max_host_calls=args.max_host_calls, assessment_usage=assessment_usage)
+                              max_host_calls=args.max_host_calls, assessment_usage=assessment_usage,
+                              information_model=args.information_model)
         rec = harness.run_case(case)
         write_record(rec, auth, out_dir, meta, prices)
         f = rec.facts()

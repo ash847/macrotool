@@ -106,8 +106,8 @@ def test_follow_up_versions_and_evidence_reuse(svc):
     p3 = svc.price_structure(PriceStructureRequest(context=_ref(v3), structure=spec), ME)
     assert [v.context_version for v in (v1, v2, v3)] == [1, 2, 3]
     get = lambda r: svc.store.get_context(r.context_id, r.context_version, ME)
-    assert get(v2).pricing_key() != get(v1).pricing_key()
-    assert get(v3).pricing_key() == get(v1).pricing_key() and get(v3).parent_version == 2
+    assert get(v2).pricing_key(date(2026, 9, 16)) != get(v1).pricing_key(date(2026, 9, 16))
+    assert get(v3).pricing_key(date(2026, 9, 16)) == get(v1).pricing_key(date(2026, 9, 16)) and get(v3).parent_version == 2
 
     assert p1.status == p2.status == p3.status == "complete"
     assert p2.evidence.premium_pct != p1.evidence.premium_pct          # May is a different trade

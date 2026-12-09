@@ -22,8 +22,8 @@ from pydantic import BaseModel, ValidationError
 SYNONYMS: dict[str, tuple[str, ...] | None] = {
     "tail": ("tail_constraint",), "tails": ("tail_constraint",), "no_tail": ("tail_constraint",),
     "tail_side": ("tail_constraint",), "tail_preference": ("tail_constraint",), "tail_risk": ("tail_constraint",),
-    "tenor": ("horizon_days",), "horizon": ("horizon_days",), "tenor_days": ("horizon_days",),
-    "days": ("horizon_days",), "maturity": ("expiry",), "expiry_date": ("expiry",),
+    "horizon": ("tenor",), "horizon_days": ("tenor",), "tenor_days": ("tenor",),
+    "days": ("tenor",), "maturity": ("expiry",), "expiry_date": ("expiry",),
     "direction": ("stated_direction",),
     "overshoot": ("participate_beyond_target",), "participate_beyond": ("participate_beyond_target",),
     "participation": ("participate_beyond_target",),

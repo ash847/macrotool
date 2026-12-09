@@ -42,8 +42,8 @@ GUESSES = [
     ("prepare_analysis", {"brief": "x", "view_change": {"direction": "base_higher"}}, "view_change.stated_direction"),
     ("prepare_analysis", {"brief": "x", "view_change": {"target": 1.25}}, '{"kind": "level", "level": 1.25}'),
     ("prepare_analysis", {"brief": "x", "view_change": {"expiry": "March 2027"}}, "YYYY-MM-DD"),
-    ("prepare_analysis", {"brief": "x", "view_change": {"tenor": "3m"}}, "view_change.horizon_days"),
-    ("prepare_analysis", {"brief": "x", "view_change": {"horizon": 91}}, "view_change.horizon_days"),
+    ("prepare_analysis", {"brief": "x", "view_change": {"horizon_days": 91}}, "view_change.tenor"),
+    ("prepare_analysis", {"brief": "x", "view_change": {"horizon": "3m"}}, "view_change.tenor"),
     ("prepare_analysis", {"context": CTX, "risk": {"tail": "both"}}, "request.objectives.tail_constraint"),
     ("prepare_analysis", {"context": CTX, "objectives": {"tail_side": "both"}}, "objectives.tail_constraint"),
     ("prepare_analysis", {"context": CTX, "risk": {"no_tail": True}}, "request.objectives.tail_constraint"),
@@ -105,7 +105,7 @@ def test_the_server_returns_the_hint_to_the_host():
 
 def test_guidance_maps_the_pms_words_to_inputs():
     text = GUIDANCE_PATH.read_text(encoding="utf-8")
-    for needle in ("objectives.tail_constraint \"both\"", "view_change.horizon_days", "engine_alternatives 10",
+    for needle in ("objectives.tail_constraint \"both\"", "view_change.tenor", "engine_alternatives 10",
                    "objectives.participate_beyond_target", "objectives.pay_at_target", "option_id",
                    "risk.capital", "no premium-budget input"):
         assert needle in text, needle

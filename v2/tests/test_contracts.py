@@ -52,6 +52,7 @@ from v2.eval.case_schema import Case, PmProfile
 NOW = datetime(2026, 11, 19, tzinfo=timezone.utc)
 VERSIONS = Versions(service="0", contracts="0.2.0", engine="0", engine_config="cfg", snapshot_id="snap-1")
 FEB, MAY = date(2027, 2, 19), date(2027, 5, 19)
+TODAY = date(2026, 11, 19)
 VIEW = PmView(pair="USDBRL", expiry=FEB, target=TargetLevel(level=5.60))
 
 
@@ -165,7 +166,7 @@ def test_updates_are_partial():
     upd = ObjectivesUpdate(primary_objective="Keep cost low")
     assert upd.model_dump(exclude_none=True) == {"primary_objective": "Keep cost low"}
     with pytest.raises(ValidationError):
-        ViewUpdate(expiry=FEB, horizon_days=90)
+        ViewUpdate(expiry=FEB, tenor="3m")
 
 
 # --- Context versioning ----------------------------------------------------------
@@ -181,7 +182,7 @@ def test_revise_creates_new_version_without_touching_old():
     v2 = _revise(v1, 2, target=TargetLevel(level=5.80))
     assert (v2.context_id, v2.version, v2.parent_version) == ("ctx-1", 2, 1)
     assert v1.inputs.view.target.level == 5.60
-    assert v1.pricing_key() != v2.pricing_key()   # old prices are not current for v2
+    assert v1.pricing_key(TODAY) != v2.pricing_key(TODAY)   # old prices are not current for v2
 
 
 def test_versions_branch_and_evidence_comes_back():
@@ -189,14 +190,14 @@ def test_versions_branch_and_evidence_comes_back():
     v2 = _revise(v1, 2, expiry=MAY)               # "what if May?"
     v3 = v1.revise(new_version=3, created_at=NOW, inputs=v1.inputs)   # "back to February", from v1
     assert v3.parent_version == 1
-    assert v3.pricing_key() == v1.pricing_key() != v2.pricing_key()
+    assert v3.pricing_key(TODAY) == v1.pricing_key(TODAY) != v2.pricing_key(TODAY)
 
 
 def test_non_pricing_change_keeps_prices_but_not_assessments():
     v1 = _context()
     v2 = _revise(v1, 2, expected_path="late_move")
-    assert v2.pricing_key() == v1.pricing_key()
-    assert v2.assessment_key() != v1.assessment_key()
+    assert v2.pricing_key(TODAY) == v1.pricing_key(TODAY)
+    assert v2.assessment_key(TODAY) != v1.assessment_key(TODAY)
 
 
 def test_pair_change_is_a_new_context_not_a_revision():

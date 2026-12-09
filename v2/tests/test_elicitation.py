@@ -212,7 +212,7 @@ def test_untestable_questions_are_kept_and_the_budget_is_respected(market):
     from v2.contracts.context import AnalysisInputs, PmView
     from v2.engine.facade import EngineFacade
 
-    facade = EngineFacade(market, LocalConfigProvider().current())
+    facade = EngineFacade(market, LocalConfigProvider().current(), today=market.ref.as_of)
     inputs = AnalysisInputs(view=PmView(pair="USDBRL", expiry=FEB, target=TargetLevel(level=5.6)))
     run = Elicitor(facade, engine_call_limit=0).run(inputs, {}, facade.resolve(inputs), set())
     assert run.engine_calls == 0
@@ -228,7 +228,7 @@ def test_shared_pricing_gives_the_same_picks_as_separate_runs(market, monkeypatc
     from v2.contracts.context import AnalysisInputs, PmView
     from v2.engine import facade as facade_mod
 
-    facade = facade_mod.EngineFacade(market, LocalConfigProvider().current())
+    facade = facade_mod.EngineFacade(market, LocalConfigProvider().current(), today=market.ref.as_of)
     inputs = AnalysisInputs(view=PmView(pair=pair, expiry=FEB, target=TargetLevel(level=level)))
     shared = Elicitor(facade).run(inputs, {}, facade.resolve(inputs), set())
     monkeypatch.setattr(facade_mod, "shared_pricing", contextlib.nullcontext)

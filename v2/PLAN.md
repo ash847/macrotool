@@ -183,7 +183,7 @@ Treat model-based scenario scores separately from probabilities or forecasts.
 - Confirmed answers, inferred interpretations and unresolved questions.
 - Links to calculations and specialist assessments.
 
-Reuse the lessons of `workspace/` (absolute target level + expiry date rather than horizon days; snapshot date as the clock; identity = pair + direction) where they fit.
+Reuse the lessons of `workspace/` (absolute target level + expiry date rather than horizon days; identity = pair + direction). Unlike `workspace/`, the clock is today, not the snapshot date (founder, 2026-12-09: see STATUS) where they fit.
 
 Start with synthetic or expressly authorised snapshots. Clearly disclose illustrative or stale inputs.
 

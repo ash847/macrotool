@@ -15,11 +15,11 @@ them directly, so both paths give the same analytical output.
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 from typing import Callable
 
 from v2 import CONTRACTS_VERSION
-from v2.contracts.common import ContextMismatch, ContextRef, Notice, Versions
+from v2.contracts.common import ContextMismatch, ContextRef, Notice, TradeDates, Versions
 from v2.contracts.context import (
     AnalysisContext,
     AnalysisInputs,
@@ -109,6 +109,11 @@ def _compare_definitions(trade: ResolvedTrade, candidates, exclusions, notices) 
     return explain.definitions(terms, trade.inputs.objectives.tail_constraint)
 
 
+def wall_clock() -> datetime:
+    """The production clock: today is the real date (UTC). Tests pin it (v2/tests/conftest.py)."""
+    return datetime.now(timezone.utc)
+
+
 class MacroToolService:
     def __init__(self, market: MarketData, config: ConfigProvider, store=None, *,
                  clock: Callable[[], datetime] | None = None, new_id: Callable[[str], str] | None = None,
@@ -122,10 +127,18 @@ class MacroToolService:
         self.market = market
         self.config = config
         self.store = store or InMemoryStore()
-        self._clock = clock or (lambda: datetime.now(timezone.utc))
+        self._clock = clock or wall_clock
         self._new_id = new_id or (lambda prefix: f"{prefix}-{uuid.uuid4().hex[:12]}")
 
     # ------------------------------------------------------------ shared bits
+
+    def _today(self) -> date:
+        """Today, the trade date: the clock for tenors and time to expiry. Read once per call. Never the
+        market data date (``self.market.ref.as_of``), which only says how old the data is."""
+        return self._clock().date()
+
+    def _dates(self, today: date) -> TradeDates:
+        return TradeDates(today=today, market_data_date=self.market.ref.as_of)
 
     def _versions(self, bundle, models=()) -> Versions:
         from v2.private import private_layer_version
@@ -134,7 +147,7 @@ class MacroToolService:
                         engine_config=bundle.version, snapshot_id=self.market.ref.snapshot_id,
                         private_layer=private_layer_version(), models=tuple(models))
 
-    def _select(self, req, caller: Owner):
+    def _select(self, req, caller: Owner, today: date):
         """→ (inputs, stamp, context|None, field_sources). Raises _Refused."""
         ctx = None
         if req.context is not None:
@@ -168,10 +181,10 @@ class MacroToolService:
                             "the restated value, send it to prepare_analysis as a change and say so; otherwise "
                             "re-run with the held value.")],
                     mismatches=_one_per_field(mismatches), context=ctx)
-            return ctx.inputs, Stamp(ctx.context_id, ctx.version, ctx.pricing_key()), ctx, ctx.field_sources
+            return ctx.inputs, Stamp(ctx.context_id, ctx.version, ctx.pricing_key(today)), ctx, ctx.field_sources
         inputs = req.inputs
         sources = {"view": "host_inline", "objectives": "host_inline", "risk": "host_inline"}
-        return inputs, Stamp(None, None, pricing_key_for(self.market.ref.snapshot_id, inputs)), None, sources
+        return inputs, Stamp(None, None, pricing_key_for(self.market.ref.snapshot_id, inputs, today)), None, sources
 
     def _get(self, ref: ContextRef, caller: Owner) -> AnalysisContext:
         from v2.service.store import ContextNotFound
@@ -201,11 +214,12 @@ class MacroToolService:
     @_rounded
     def price_structure(self, req: PriceStructureRequest, caller: Owner) -> PriceStructureResult:
         bundle = self.config.current()
+        today = self._today()
         request_id = self._new_id("req")
         stamp = ctx = None
         try:
-            inputs, stamp, ctx, sources = self._select(req, caller)
-            facade = EngineFacade(self.market, bundle)
+            inputs, stamp, ctx, sources = self._select(req, caller, today)
+            facade = EngineFacade(self.market, bundle, today=today)
             trade = self._resolve(facade, inputs, sources)
             try:
                 evidence, _cells, notices = facade.price(trade, req.structure, stamp)
@@ -215,7 +229,7 @@ class MacroToolService:
             self.store.put_evidence(caller, evidence)
             self.store.put_spec(caller, evidence.evidence_id, req.structure)
             return PriceStructureResult(
-                request_id=request_id, status="complete", versions=self._versions(bundle),
+                request_id=request_id, status="complete", dates=self._dates(today), versions=self._versions(bundle),
                 assumptions=tuple(trade.assumptions), notices=(*trade.notices, *notices),
                 resolved_view=trade.resolved_view, sizing_basis=facade.sizing_basis(trade), market=facade.market_evidence(trade, stamp),
                 evidence=evidence, definitions=_price_definitions(trade, evidence, notices),
@@ -223,7 +237,7 @@ class MacroToolService:
             )
         except _Refused as r:
             return PriceStructureResult(
-                request_id=request_id, status=r.status, versions=self._versions(bundle),
+                request_id=request_id, status=r.status, dates=self._dates(today), versions=self._versions(bundle),
                 notices=r.notices, mismatches=r.mismatches, **self._ctx_fields(r.context or ctx, stamp),
             )
 
@@ -232,11 +246,12 @@ class MacroToolService:
     @_rounded
     def compare_structures(self, req: CompareStructuresRequest, caller: Owner) -> CompareStructuresResult:
         bundle = self.config.current()
+        today = self._today()
         request_id = self._new_id("req")
         stamp = ctx = None
         try:
-            inputs, stamp, ctx, sources = self._select(req, caller)
-            facade = EngineFacade(self.market, bundle)
+            inputs, stamp, ctx, sources = self._select(req, caller, today)
+            facade = EngineFacade(self.market, bundle, today=today)
             trade = self._resolve(facade, inputs, sources)
             try:
                 scenarios, candidates, exclusions, basis, notices, specs = facade.compare_with_specs(
@@ -255,7 +270,7 @@ class MacroToolService:
             failed_request = any(n.severity == "error" for n in notices)
             return CompareStructuresResult(
                 request_id=request_id, status="partial" if failed_request else "complete",
-                versions=self._versions(bundle), assumptions=tuple(trade.assumptions),
+                dates=self._dates(today), versions=self._versions(bundle), assumptions=tuple(trade.assumptions),
                 notices=(*trade.notices, *notices), resolved_view=trade.resolved_view, sizing_basis=facade.sizing_basis(trade),
                 market=facade.market_evidence(trade, stamp), scenarios=scenarios,
                 scenario_lens=facade.scenario_lens(trade), candidates=tuple(candidates), exclusions=tuple(exclusions), alternatives_basis=basis,
@@ -264,7 +279,7 @@ class MacroToolService:
             )
         except _Refused as r:
             return CompareStructuresResult(
-                request_id=request_id, status=r.status, versions=self._versions(bundle),
+                request_id=request_id, status=r.status, dates=self._dates(today), versions=self._versions(bundle),
                 notices=r.notices, mismatches=r.mismatches, **self._ctx_fields(r.context or ctx, stamp),
             )
 
@@ -278,15 +293,16 @@ class MacroToolService:
         from v2.private.assessment import Assessor
 
         bundle = self.config.current()
+        today = self._today()
         request_id = self._new_id("req")
         stamp = ctx = None
         empty_budget = Budget(model_calls=0, engine_calls=0, model_call_limit=0, engine_call_limit=0)
         try:
-            inputs, stamp, ctx, sources = self._select(req, caller)
+            inputs, stamp, ctx, sources = self._select(req, caller, today)
             if self.assessment_model is None:
                 raise _Refused("unsupported", [Notice(code="ASSESSMENT_NOT_CONFIGURED", severity="error",
                                                       message="Specialist assessment is not enabled on this service.")])
-            facade = EngineFacade(self.market, bundle)
+            facade = EngineFacade(self.market, bundle, today=today)
             trade = self._resolve(facade, inputs, sources)
             spec, subject_id = req.subject_structure, None
             if req.subject_evidence_id is not None:
@@ -309,12 +325,12 @@ class MacroToolService:
                 raise _Refused("unsupported", [*trade.notices, Notice(code=e.code, severity="error", message=e.message)])
             for ev in outcome.evidence:
                 self.store.put_evidence(caller, ev)
-            key = ctx.assessment_key() if ctx else assessment_key_for(self.market.ref.snapshot_id, inputs)
+            key = ctx.assessment_key(today) if ctx else assessment_key_for(self.market.ref.snapshot_id, inputs, today)
             models = (ModelUse(role="assessment", model_id=outcome.model_id or self.assessment_model.model_id,
                                calls=outcome.model_calls),)
             return AssessTradeResult(
                 request_id=request_id, status="partial" if outcome.partial else "complete",
-                versions=self._versions(bundle, models), assumptions=tuple(trade.assumptions),
+                dates=self._dates(today), versions=self._versions(bundle, models), assumptions=tuple(trade.assumptions),
                 notices=(*trade.notices, *outcome.notices), resolved_view=trade.resolved_view, sizing_basis=facade.sizing_basis(trade),
                 market=facade.market_evidence(trade, stamp), assessment_id=self._new_id("as"),
                 assessment_key=key, points=tuple(outcome.points), evidence=tuple(outcome.evidence),
@@ -323,7 +339,7 @@ class MacroToolService:
             )
         except _Refused as r:
             return AssessTradeResult(
-                request_id=request_id, status=r.status, versions=self._versions(bundle), notices=r.notices,
+                request_id=request_id, status=r.status, dates=self._dates(today), versions=self._versions(bundle), notices=r.notices,
                 mismatches=r.mismatches, assessment_id=self._new_id("as"), assessment_key="",
                 budget=empty_budget, **self._ctx_fields(r.context or ctx, stamp),
             )
@@ -333,20 +349,21 @@ class MacroToolService:
     @_rounded
     def prepare_analysis(self, req: PrepareAnalysisRequest, caller: Owner) -> PrepareAnalysisResult:
         bundle = self.config.current()
+        today = self._today()
         request_id = self._new_id("req")
-        envelope = dict(request_id=request_id, versions=self._versions(bundle),
+        envelope = dict(request_id=request_id, dates=self._dates(today), versions=self._versions(bundle),
                         supported_pairs=self.market.pairs)
         prev = None
         try:
             if req.context is not None:
                 prev = self._get(req.context, caller)
-            inputs, sources, notices, issue, remember = self._apply_updates(prev, req, caller)
+            inputs, sources, notices, issue, remember = self._apply_updates(prev, req, caller, today)
         except _Refused as r:
             return PrepareAnalysisResult(status=r.status, readiness="unsupported", notices=r.notices,
                                          context_id=req.context.context_id if req.context else None,
                                          context_version=req.context.version if req.context else None, **envelope)
 
-        facade = EngineFacade(self.market, bundle)
+        facade = EngineFacade(self.market, bundle, today=today)
         new_context, derived = False, None
         if prev is not None and prev.inputs.view is not None and inputs.view is not None \
                 and _idea(facade, prev.inputs) is not None and _idea(facade, inputs) is not None \
@@ -399,7 +416,7 @@ class MacroToolService:
                                          questions=(question.for_host(),),
                                          unresolved=(question.reason,), **common)
 
-        stamp = Stamp(ctx.context_id, ctx.version, ctx.pricing_key())
+        stamp = Stamp(ctx.context_id, ctx.version, ctx.pricing_key(today))
         defaults = tuple(a for a in trade.assumptions if a.source == "default")
 
         # Private specialist questions (Stage 3): only those whose answer could change the analysis.
@@ -425,7 +442,7 @@ class MacroToolService:
         from v2.private.elicitation import load_rules
         return self._rules if self._rules is not None else load_rules()
 
-    def _apply_updates(self, prev, req: PrepareAnalysisRequest, caller):
+    def _apply_updates(self, prev, req: PrepareAnalysisRequest, caller, today: date):
         """Merge partial updates and answers into the previous inputs.
 
         → (inputs, field_sources, notices, open_issue | None, answers_to_remember).
@@ -440,8 +457,14 @@ class MacroToolService:
 
         view = base.view.model_dump() if base.view is not None else {}
         vc = req.view_change.model_dump(exclude_none=True) if req.view_change else {}
-        if "horizon_days" in vc:
-            vc["expiry"] = self.market.ref.as_of + timedelta(days=vc.pop("horizon_days"))
+        if "tenor" in vc:   # counted from today, never from the market data date (v2.engine.dates)
+            from v2.engine.dates import expiry_from_tenor
+            tenor = vc.pop("tenor")
+            vc["expiry"], rolled = expiry_from_tenor(today, tenor)
+            notices.append(Notice(code="TENOR_RESOLVED", severity="info", message=(
+                f"{tenor} from today ({today:%d %b %Y}) is an expiry of {vc['expiry']:%a %d %b %Y}"
+                + (", moved off a weekend to the Monday" if rolled else "")
+                + ". Say this date to the PM.")))
         if "target" in vc and "stated_direction" not in vc and vc["target"].get("direction"):
             view.pop("stated_direction", None)  # a target that carries its direction replaces the old wording
         view.update(vc)
@@ -613,7 +636,9 @@ def _summary(trade: ResolvedTrade) -> str:
               else f"a fixed loss budget set for {trade.target_rr:.3g}-to-1 reward to risk"
               + {"default": " (the default; ask for a different ratio to change it)", "stated": " (your ratio)",
                  "loss_budget": " (from your loss amount)"}[trade.target_rr_source])
-    return (f"{rv.pair} {move} {target} by {rv.expiry:%d %b %Y}, priced with "
+    today = trade.market_fields["today"]
+    return (f"{rv.pair} {move} {target} by {rv.expiry:%d %b %Y} ({rv.horizon_days} days from today, "
+            f"{today:%d %b %Y}), priced with "
             f"{rv.option_side}s against the forward. Objective: {obj.primary_objective.lower()}; "
             f"structures: {obj.structure_constraint.lower()}; {tails[obj.tail_constraint]}; "
             + ("must keep paying if spot runs past the target; " if obj.participate_beyond_target else "")

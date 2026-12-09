@@ -24,6 +24,7 @@ import math
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
+from datetime import date
 from typing import Mapping
 
 from v2.engine.config import ConfigBundle, pinned_config
@@ -161,9 +162,12 @@ def _cached(trade: "ResolvedTrade", what: str, build):
 
 
 class EngineFacade:
-    def __init__(self, market: MarketData, bundle: ConfigBundle):
+    def __init__(self, market: MarketData, bundle: ConfigBundle, *, today: date):
+        """``today`` is the trade date: time to expiry counts from it. It is passed in, never taken
+        from the market data (whose date only says how old the data is) — see ``v2.engine.dates``."""
         self.market = market
         self.bundle = bundle
+        self.today = today
 
     # ------------------------------------------------------------------ resolve
 
@@ -184,10 +188,10 @@ class EngineFacade:
             raise Unsupported("UNSUPPORTED_PAIR",
                               f"{view.pair} is not available. Supported pairs: {', '.join(self.market.pairs)}.")
         ccy = self.market.snapshot.get(view.pair)
-        as_of = self.market.ref.as_of
-        horizon = (view.expiry - as_of).days
+        today, data_date = self.today, self.market.ref.as_of
+        horizon = (view.expiry - today).days
         if horizon <= 0:
-            raise Unsupported("EXPIRED", f"Expiry {view.expiry} is not after the market date {as_of}.")
+            raise Unsupported("EXPIRED", f"Expiry {view.expiry:%d %b %Y} is not after today ({today:%d %b %Y}).")
         base = view.pair[:3]
         spot = ccy.spot
         fwd = rate_context_for_snapshot(ccy, horizon / 365.0).forward
@@ -319,14 +323,16 @@ class EngineFacade:
             option_side="call" if setup.is_call else "put",
         )
         market_fields = dict(
-            as_of=as_of, spot=ms.spot, forward=ms.fwd, atm_vol_pct=ms.vol * 100.0,
+            today=today, market_data_date=data_date, spot=ms.spot, forward=ms.fwd, atm_vol_pct=ms.vol * 100.0,
             target_distance_sigma=ms.target_z_spot,
             carry_alignment="none" if ms.carry_regime == 0 else ("with" if ms.with_carry else "counter"),
             illustrative=self.market.ref.illustrative,
         )
         if self.market.ref.illustrative:
             notices.append(Notice(code="ILLUSTRATIVE_DATA", severity="warning",
-                                  message=f"Market data is an illustrative snapshot dated {as_of}, not live prices."))
+                                  message=(f"Market data is an illustrative snapshot dated {data_date:%d %b %Y}, used as "
+                                           f"today's market; it is not live. Time to expiry counts from today, "
+                                           f"{today:%d %b %Y}.")))
         return ResolvedTrade(
             inputs=inputs, pair=view.pair, base_ccy=base, trade_view=trade_view, setup=setup,
             capital=capital, capital_source=capital_source, target_rr=target_rr,

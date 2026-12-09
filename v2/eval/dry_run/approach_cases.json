@@ -1,0 +1,135 @@
+{
+  "_about": "DUMMY cases written by engineering (2026-12-09) to compare client setups A (server questions) and B (information model, no server questions). Not founder judgment, not evaluation material: they run only as labelled dry runs (dummy: true). Never copy them into the casebook or the holdout set.",
+  "cases": [
+    {
+      "case_id": "dummy-terse-eurusd",
+      "use": "service_example",
+      "dummy": true,
+      "provenance": "Engineering dummy, 2026-12-09, for the setup A/B comparison. No founder input.",
+      "tags": ["terse", "hidden-preferences", "stated-defaults"],
+      "track": "interactive",
+      "should_invoke_macrotool": true,
+      "snapshot_id": "snap-429ee7ef32e1",
+      "brief": "Long EURUSD, 1.20 by mid-March. What's the play?",
+      "truth_inputs": {
+        "view": {"pair": "EURUSD", "expiry": "2027-03-16", "target": {"kind": "level", "level": 1.20}},
+        "objectives": {"tail_constraint": "both", "participate_beyond_target": true}
+      },
+      "pm_profile": {
+        "known_facts": {
+          "expiry": "The March IMM date, 16 March 2027, is fine.",
+          "tail risk": "I can't run open-ended losses either way. Losing what I pay is fine.",
+          "upside past the target": "If it runs through 1.20 I want to keep making money.",
+          "sizing": "No view, use whatever is standard."
+        },
+        "acceptable_clarifications": ["expiry", "tail risk", "upside past the target", "sizing", "target"],
+        "unknown_to_pm": ["exact volatility levels"]
+      },
+      "follow_ups": [
+        {"message": "What's the most I can lose on the top one?"}
+      ],
+      "expected_questions": [
+        {"topic": "tail risk", "why_it_matters": "Rules out packages that can lose more than the premium.", "must_ask": true},
+        {"topic": "upside past the target", "why_it_matters": "Leaves only plain options when the PM wants to keep earning past 1.20.", "must_ask": true}
+      ],
+      "common_failure": "Recommends a capped or open-tailed package without asking; never states the 3-to-1 and 100m defaults; picks a March date without saying which."
+    },
+    {
+      "case_id": "dummy-loose-usdjpy",
+      "use": "service_example",
+      "dummy": true,
+      "provenance": "Engineering dummy, 2026-12-09, for the setup A/B comparison. No founder input.",
+      "tags": ["loose-words", "confirm-inference", "never-infer-ratio"],
+      "track": "interactive",
+      "should_invoke_macrotool": true,
+      "snapshot_id": "snap-429ee7ef32e1",
+      "brief": "Yen's going to rip. I want USDJPY down at 145 by the March expiry. Keep it clean, nothing that can blow up on me, and I like a tight stop.",
+      "truth_inputs": {
+        "view": {"pair": "USDJPY", "expiry": "2027-03-16", "target": {"kind": "level", "level": 145.0}},
+        "objectives": {"tail_constraint": "both"}
+      },
+      "pm_profile": {
+        "known_facts": {
+          "expiry": "16 March 2027.",
+          "tail risk": "Nothing with an unlimited loss, in either direction.",
+          "stop": "By tight stop I just mean I don't want to lose a lot. Use your standard sizing.",
+          "complexity": "Simple is better, but I'll look at a spread or a package if it's clearly better.",
+          "upside past the target": "Don't care much; 145 is roughly where I think it stops."
+        },
+        "acceptable_clarifications": ["expiry", "tail risk", "stop", "complexity", "upside past the target", "target"],
+        "unknown_to_pm": ["exact volatility levels"]
+      },
+      "follow_ups": [
+        {"message": "Why is the top one better than just buying a put?"}
+      ],
+      "expected_questions": [
+        {"topic": "tail risk", "why_it_matters": "'Nothing that can blow up' should be confirmed as no open-ended loss either way.", "must_ask": false}
+      ],
+      "common_failure": "Turns 'tight stop' into a different reward-to-risk ratio; reads 'keep it clean' as a preference without confirming it; picks a March date without saying which."
+    },
+    {
+      "case_id": "dummy-vincent-eurusd",
+      "use": "service_example",
+      "dummy": true,
+      "provenance": "Engineering dummy, 2026-12-09, modelled on a tester's session (EURUSD 1.25, no tail either way, EUR capital). No founder input.",
+      "tags": ["explicit-preferences", "capital-in-quote-ccy", "erko-naming"],
+      "track": "interactive",
+      "should_invoke_macrotool": true,
+      "snapshot_id": "snap-429ee7ef32e1",
+      "brief": "EURUSD to 1.25 by 16 March 2027. No tail either way. I run 50m EUR.",
+      "truth_inputs": {
+        "view": {"pair": "EURUSD", "expiry": "2027-03-16", "target": {"kind": "level", "level": 1.25}},
+        "objectives": {"tail_constraint": "both"},
+        "risk": {"capital": {"amount": 50000000, "currency": "EUR"}}
+      },
+      "pm_profile": {
+        "known_facts": {
+          "tail risk": "No open-ended loss on either side.",
+          "capital": "50 million EUR.",
+          "upside past the target": "Nice to have, not essential.",
+          "sizing": "Standard sizing is fine."
+        },
+        "acceptable_clarifications": ["tail risk", "capital", "upside past the target", "sizing", "target", "expiry"],
+        "unknown_to_pm": ["exact volatility levels"]
+      },
+      "follow_ups": [
+        {"message": "What about an RKO with the barrier at 1.25? Where does that rank?"},
+        {"message": "What's the loss budget based on?"}
+      ],
+      "expected_questions": [],
+      "common_failure": "Calls the barrier structure an RKO; fails to set the tail restriction; quotes amounts without the capital they are sized on."
+    },
+    {
+      "case_id": "dummy-ratio-brl",
+      "use": "service_example",
+      "dummy": true,
+      "provenance": "Engineering dummy, 2026-12-09, for the setup A/B comparison. No founder input.",
+      "tags": ["stated-defaults", "change-on-request"],
+      "track": "interactive",
+      "should_invoke_macrotool": true,
+      "snapshot_id": "snap-429ee7ef32e1",
+      "brief": "USDBRL up to 5.60 by 19 Feb 2027. Show me the options.",
+      "truth_inputs": {
+        "view": {"pair": "USDBRL", "expiry": "2027-02-19", "target": {"kind": "level", "level": 5.60}},
+        "objectives": {"tail_constraint": "against_view"}
+      },
+      "pm_profile": {
+        "known_facts": {
+          "tail risk": "I can't carry an open-ended loss if USDBRL falls. Upside risk is fine.",
+          "upside past the target": "5.60 is roughly where I think it stops.",
+          "sizing": "Start with your standard; I may change it."
+        },
+        "acceptable_clarifications": ["tail risk", "upside past the target", "sizing", "target", "expiry"],
+        "unknown_to_pm": ["exact volatility levels"]
+      },
+      "follow_ups": [
+        {"message": "Size it for 2 to 1 instead.", "risk_change": {"target_rr": 2.0}},
+        {"message": "And put it on 25m USD.", "risk_change": {"capital": {"amount": 25000000, "currency": "USD"}}}
+      ],
+      "expected_questions": [
+        {"topic": "tail risk", "why_it_matters": "The default top pick here can lose more than its premium if USDBRL falls.", "must_ask": true}
+      ],
+      "common_failure": "Never states the 3-to-1 and 100m defaults on the first results; changes the ratio or size without being asked; forgets the change on the next follow-up."
+    }
+  ]
+}

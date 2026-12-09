@@ -163,12 +163,14 @@ class ResolvedView(Frozen):
     target_level: float | None = Field(description="None for a direction-only view.")
     target_basis: str = Field(description="e.g. 'level as given', '6% from spot'.")
     expiry: date
-    horizon_days: int = Field(description="Expiry minus snapshot as_of.")
+    horizon_days: int = Field(description="Days from today to expiry: the option's time to expiry. Not counted from "
+                                          "the market data date.")
     option_side: Literal["call", "put"] = Field(description="Forward-relative.")
 
 
 class MarketEvidence(EvidenceStamp):
-    as_of: date
+    today: date = Field(description="Today, the trade date; time to expiry counts from here.")
+    market_data_date: date = Field(description="The date the spot, forwards and vols are from (used as today's market).")
     spot: float
     forward: float
     atm_vol_pct: float = Field(description="ATM implied vol at the view's expiry, in vol points (9.35 = 9.35%).")
