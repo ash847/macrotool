@@ -13,6 +13,22 @@ number Claude quotes about a trade comes from MacroTool.
   for testing the workflow, never as a quote to trade on.
 - MacroTool supports USDBRL, USDTRY, EURPLN, GBPUSD, EURUSD, USDJPY, USDMXN and USDCNH.
 
+## If you installed the local version earlier
+
+The hosted version replaces it; you don't need a copy on your own machine. Remove the local one first, so Claude
+can't pick it by mistake:
+
+1. In the Claude desktop app, open **Settings**, then **Developer**, then **Edit Config**. This opens the file
+   `claude_desktop_config.json` (on a Mac, in `~/Library/Application Support/Claude/`).
+2. Under `"mcpServers"`, delete the MacroTool entries (`"macrotool-v2"`, and `"macrotool"` if it's there), each from
+   its name to its closing brace. Keep the commas valid; if nothing else is left, the section is `"mcpServers": {}`.
+3. Save, then quit the desktop app completely (Cmd+Q on a Mac) and reopen it.
+4. Check: **Settings**, then **Developer** no longer lists MacroTool. In a chat, MacroTool tool calls should no
+   longer show the small computer-screen icon, which marks a server running on your machine.
+
+You can then delete the local folder you installed it in, its Python environment and any secrets file you made for
+it (including the Supabase key). The hosted version needs none of them.
+
 ## Add MacroTool to Claude (once)
 
 1. In Claude (claude.ai or the desktop app), open **Customize**, then **Connectors**
