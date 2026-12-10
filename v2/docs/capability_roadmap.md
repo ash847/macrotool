@@ -21,7 +21,7 @@ flowchart LR
     W1["WORKING ON: first real sessions (Vincent)"]:::doing
     N1a["NEXT: worked examples of good questioning"]:::next
     N1b["NEXT: publish how often each input<br/>changes the top three"]:::next
-    N1c["NEXT ⚑: bring 'how the trade will be run'<br/>into use"]:::next
+    N1c["NEXT ⚑: give 'how the trade will be run'<br/>real weights, then ask it"]:::next
     H1 --> W1 --> N1a & N1b & N1c
   end
 
@@ -103,10 +103,13 @@ target, overshoot), and the rankings moved as expected.
 2. **How often each input matters.** Run the sweep across the batch trades, then publish a plain line per input in
    the information model ("changed the top three in about 7 trades in 10"), so Claude can prioritise on evidence.
    *Test:* the sweep reproduces the numbers, and they show up in the text Claude reads.
-3. **⚑ Bring "how the trade will be run" into use.** The engine already uses it for scenario weighting (monetise
-   early, defendable mark-to-market), but V2 marks it "not used yet". Wire it in as an objective, with its question
-   and tested effects. *Test:* on trades where the sweep shows it changes the top three, the question appears in
-   `would_change`.
+3. **⚑ Give "how the trade will be run" real weights, then ask it.** The PM's choices are standard hold, may take
+   profit early, or needs a mark-to-market that's easy to defend. The engine already turns each choice into a
+   scenario-weighting overlay, but all three overlays are empty, both in the local config and in the live Supabase
+   weights (checked 10 Dec; only "keep cost low" among the related objectives has weights). So the question would
+   change nothing today. First set the weights (Scenario Weightings page; global, so the app changes too), then wire
+   the input into V2 with its question and tested effects. *Test:* on trades where the sweep shows it changes the
+   top three, the question appears in `would_change`.
 
 ## 2. Engine
 
@@ -227,3 +230,4 @@ What was good or bad in a conversation, and how to make it better.
 ## Change log
 
 - **2026-12-10** First version, from the founder's six capabilities.
+- **2026-12-10** Item 1.3 corrected: the trade-management overlays have no weights, so they need setting before the question can matter.
