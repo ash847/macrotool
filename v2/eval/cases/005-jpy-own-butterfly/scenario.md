@@ -12,7 +12,7 @@ mechanics. You'll catch mistakes.
 market will worry about intervention risk above there. what can you suggest"
 
 ## What you know: say it only when asked, or when it comes up naturally
-- Expiry 8 January 2027. Target 160. You want a limited-loss trade: "loss capped at what I pay."
+- Expiry 3 months or less. Target 160. You want a limited-loss trade: "loss capped at what I pay."
 - You like butterflies for a capped view like this.
 - You know that a 1x2x1's top wing must be as far above the middle strike as the bottom wing is below it, or the
   loss can exceed the premium. If you see strikes that aren't equidistant, point it out.
