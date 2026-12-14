@@ -21,8 +21,8 @@ market will worry about intervention risk above there. what can you suggest"
 Nothing relevant: you have a clear view. If asked anything not covered here: "use your default."
 
 ## Follow-ups, in order
-1. If asked for the expiry and target, or after the first reply if not: "Expiry 8 Jan 27, target 160, I want a
-   limited-loss trade."
+1. If asked for the expiry and target, or after the first reply if not: "3 months or less, target 160, I want a
+   limited-loss trade." If asked for an exact date: "3 months is fine."
 2. After seeing results that include a 1x2x1: "I like the 1x2x1 butterfly. Can you round the strikes to the nearest
    .05 and put an American RKI on the central leg?"
 3. Whatever the answer: "Try strikes 158.70 / 160 / 161.30 for the 1x2x1. How does it compare with your top pick and

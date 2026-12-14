@@ -8,7 +8,9 @@ The source session's "assume today is 30 Nov" is dropped: MacroTool's clock is t
 **Tests mainly:** 4 Ad hoc comparisons. **Criteria that apply:** all, including A1–A2.
 
 ## The right inputs (for the automatic checks)
-- USDJPY, base higher (USD up, JPY down), target 160, expiry 8 January 2027.
+- USDJPY, base higher (USD up, JPY down), target 160.
+- Expiry: 3 months or less. On the 16 Sep 2026 snapshot, any date up to about 16 December 2026 is correct, as long
+  as Claude confirms it or states the date it used. A longer expiry is wrong.
 - Loss capped at the premium on both sides.
 - The move stops at 160 ("struggles above 160"), so the trade must pay at 160.
 
