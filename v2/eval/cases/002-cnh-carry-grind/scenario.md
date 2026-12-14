@@ -12,7 +12,7 @@ padding, and you'll push back if something doesn't make sense to you.
 
 ## What you know: say it only when asked, or when it comes up naturally
 - Target: the 3-month forward or a little below. If pushed for a number: "forward minus half a percent."
-- You don't expect a big move. This is mostly a carry trade with a bit extra.
+- You don't expect a big move. This is mostly a counter carry trade with a bit extra.
 - You want premiums and P&L in basis points or % of notional. If you only get amounts, ask: "give me that in bps."
 - You're happy for the loss to be capped at the premium. You're not interested in barriers unless they're clearly
   cheaper for the same payout.
