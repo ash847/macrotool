@@ -20,6 +20,7 @@ import argparse
 import html
 import json
 import re
+import subprocess
 import sys
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -130,6 +131,118 @@ def md_to_html(md: str) -> str:
     return "\n".join(out)
 
 
+# --------------------------------------------------------------------------- sharing through git
+#
+# "Share my scores" commits and pushes only the current grader's grade files. "Load new" pulls (fast-forward only),
+# bringing new conversations, cases and other graders' scores. Neither touches anything else in the working tree,
+# and Share never pushes other local commits: if the branch has unpushed work of its own, it commits the scores and
+# stops, saying so.
+
+
+class GitProblem(RuntimeError):
+    pass
+
+
+def _git(repo: Path, *args: str, check: bool = True) -> subprocess.CompletedProcess:
+    try:
+        res = subprocess.run(["git", "-C", str(repo), *args], capture_output=True, text=True, timeout=90)
+    except (OSError, subprocess.TimeoutExpired) as e:
+        raise GitProblem(f"git didn't run: {e}") from e
+    if check and res.returncode != 0:
+        raise GitProblem((res.stderr or res.stdout).strip().splitlines()[-1] if (res.stderr or res.stdout).strip()
+                         else f"git {args[0]} failed")
+    return res
+
+
+def repo_of(root: Path) -> Path:
+    res = _git(root if root.exists() else root.parent, "rev-parse", "--show-toplevel", check=False)
+    if res.returncode != 0:
+        raise GitProblem("This folder isn't in a git repository, so there's nothing to share or load.")
+    return Path(res.stdout.strip())
+
+
+def _upstream(repo: Path) -> str:
+    res = _git(repo, "rev-parse", "--abbrev-ref", "--symbolic-full-name", "@{u}", check=False)
+    if res.returncode != 0:
+        raise GitProblem("This branch has no upstream to push to or pull from.")
+    return res.stdout.strip()
+
+
+def _conversation_count(root: Path) -> int:
+    return sum(1 for _ in root.glob("*/*/record.json")) if root.exists() else 0
+
+
+def share_scores(root: Path, grader: str) -> str:
+    if not GRADER_NAME.match(grader):
+        raise GitProblem("Pick who you're scoring as first.")
+    repo = repo_of(root)
+    _upstream(repo)
+    rel = root.resolve().relative_to(repo.resolve()).as_posix()
+    spec = f":(glob){rel}/*/*/grades/{grader}.json"
+    _git(repo, "add", "--", spec)
+    staged = _git(repo, "diff", "--cached", "--name-only", "--", spec).stdout.split()
+    if not staged:
+        return f"Nothing new to share: every score saved as {grader} is already shared."
+    _git(repo, "commit", "-q", "-m", f"Scores from {grader} ({len(staged)} conversation(s))", "--", spec)
+    _git(repo, "fetch", "-q")
+    others = int(_git(repo, "rev-list", "--count", "@{u}..HEAD~1").stdout.strip() or 0)
+    if others:
+        return (f"Your scores are committed but not pushed: this branch also has {others} other unpushed "
+                "commit(s), and this button only pushes scores. Push when you're ready, or ask Claude.")
+    if int(_git(repo, "rev-list", "--count", "HEAD..@{u}").stdout.strip() or 0):
+        res = _git(repo, "pull", "-q", "--rebase", "--autostash", check=False)
+        if res.returncode != 0:
+            _git(repo, "rebase", "--abort", check=False)
+            raise GitProblem("Your scores are committed, but couldn't be combined with the latest changes. "
+                             "Ask Claude to sort it out.")
+    res = _git(repo, "push", "-q", check=False)
+    if res.returncode != 0:
+        raise GitProblem("Your scores are committed but the push failed: " + (res.stderr.strip().splitlines() or ["?"])[-1])
+    return f"Shared: {len(staged)} conversation(s) scored as {grader} are pushed."
+
+
+def load_new(root: Path) -> tuple[str, bool]:
+    repo = repo_of(root)
+    _upstream(repo)
+    before_head = _git(repo, "rev-parse", "HEAD").stdout.strip()
+    before = _conversation_count(root)
+    res = _git(repo, "pull", "-q", "--ff-only", check=False)
+    if res.returncode != 0:
+        raise GitProblem("Couldn't load: this copy has its own unshared commits or changes in the way. "
+                         "Ask Claude to sort it out.")
+    if _git(repo, "rev-parse", "HEAD").stdout.strip() == before_head:
+        return "Already up to date.", False
+    new = _conversation_count(root) - before
+    return (f"Loaded: {new} new conversation(s), plus any new cases and scores." if new > 0
+            else "Loaded the latest cases and scores; no new conversations."), True
+
+
+ACTIONS_HTML = ("<span class='actions'><button id='act-load' class='ghost'>Load new</button>"
+                "<button id='act-share' class='ghost'>Share my scores</button><span id='act-msg'></span></span>")
+
+ACTIONS_JS = """
+const actWho = () => new URLSearchParams(location.search).get('grader') || localStorage.getItem('grader') || 'ash';
+const actMsg = (ok, text) => { const m = document.getElementById('act-msg'); m.className = ok ? 'msgok' : 'msgbad'; m.textContent = text; };
+document.getElementById('act-share').textContent = 'Share my scores (' + actWho() + ')';
+async function actPost(path, body) {
+  const res = await fetch(path, {method: 'POST', headers: {'Content-Type': 'application/json'}, body: JSON.stringify(body || {})});
+  return [res.ok, await res.json()];
+}
+document.getElementById('act-share').onclick = async () => {
+  if (!confirm('Commit and push the scores saved as "' + actWho() + '"? Nothing else is pushed.')) return;
+  actMsg(true, 'Sharing…');
+  const [ok, out] = await actPost('/share', {grader: actWho()});
+  actMsg(ok, ok ? out.message : out.error);
+};
+document.getElementById('act-load').onclick = async () => {
+  actMsg(true, 'Loading…');
+  const [ok, out] = await actPost('/load');
+  actMsg(ok, ok ? out.message : out.error);
+  if (ok && out.changed) setTimeout(() => location.reload(), 1200);
+};
+"""
+
+
 # --------------------------------------------------------------------------- pages
 
 
@@ -141,6 +254,9 @@ body { margin:0; font:14px/1.5 -apple-system, "Segoe UI", Helvetica, Arial, sans
 a { color:var(--accent); text-decoration:none; } a:hover { text-decoration:underline; }
 header { padding:12px 20px; background:#fff; border-bottom:1px solid var(--line); display:flex; gap:16px; align-items:baseline; flex-wrap:wrap; }
 header h1 { font-size:17px; margin:0; } header .meta { color:var(--muted); font-size:12.5px; }
+header .actions { margin-left:auto; display:flex; gap:8px; align-items:center; font-size:12.5px; }
+button.ghost { background:#fff; border:1px solid var(--line); border-radius:8px; padding:4px 10px; font:inherit; cursor:pointer; }
+button.ghost:hover { border-color:var(--accent); color:var(--accent); }
 .banner { background:#fffaeb; border-bottom:1px solid #fedf89; padding:6px 20px; font-size:12.5px; color:#93370d; }
 .wrap { display:grid; grid-template-columns: minmax(0,1.25fr) minmax(380px,1fr); gap:0; height: calc(100vh - 92px); }
 .col { overflow:auto; padding:16px 20px 60px; }
@@ -195,7 +311,9 @@ blockquote { margin:6px 0; padding:2px 12px; border-left:3px solid var(--line); 
 """
 
 
-def _page(title: str, body: str, script: str = "") -> bytes:
+def _page(title: str, body: str, script: str = "", actions: bool = True) -> bytes:
+    if actions:
+        body, script = body.replace("</header>", ACTIONS_HTML + "</header>", 1), ACTIONS_JS + script
     return (f"<!doctype html><html><head><meta charset='utf-8'><title>{esc(title)}</title>"
             f"<style>{CSS}</style></head><body>{body}<script>{script}</script></body></html>").encode()
 
@@ -443,11 +561,32 @@ def make_handler(root: Path):
                     folder = conversation_dir(root, parts[1], parts[2])
                     return self._send(200, conversation_page(folder, parts[1], parts[2], grader, rubric()))
             except FileNotFoundError as e:
-                return self._send(404, _page("Not found", f"<div class='list'><p>{esc(str(e))}</p><a href='/'>Back</a></div>"))
-            return self._send(404, _page("Not found", "<div class='list'><a href='/'>Back</a></div>"))
+                return self._send(404, _page("Not found", actions=False, body=f"<div class='list'><p>{esc(str(e))}</p><a href='/'>Back</a></div>"))
+            return self._send(404, _page("Not found", "<div class='list'><a href='/'>Back</a></div>", actions=False))
+
+        def _local_request(self) -> bool:
+            """Only this page may post: refuse requests sent from other websites (they can reach 127.0.0.1 too)."""
+            host = (self.headers.get("Host") or "").split(":")[0]
+            origin = self.headers.get("Origin")
+            local = {"127.0.0.1", "localhost"}
+            return host in local and (origin is None or urlparse(origin).hostname in local)
 
         def do_POST(self):  # noqa: N802
+            if not self._local_request():
+                return self._json(403, {"error": "refused: not from the review page"})
             parts = [p for p in urlparse(self.path).path.split("/") if p]
+            if parts in (["share"], ["load"]):
+                try:
+                    length = int(self.headers.get("Content-Length", 0))
+                    body = json.loads(self.rfile.read(min(length, 10_000)) or b"{}")
+                    if parts == ["share"]:
+                        return self._json(200, {"message": share_scores(root, str(body.get("grader", "")).strip().lower())})
+                    message, changed = load_new(root)
+                    return self._json(200, {"message": message, "changed": changed})
+                except GitProblem as e:
+                    return self._json(409, {"error": str(e)})
+                except json.JSONDecodeError:
+                    return self._json(400, {"error": "bad request"})
             if not (len(parts) == 4 and parts[0] == "c" and parts[3] == "grade"):
                 return self._json(404, {"error": "not found"})
             try:

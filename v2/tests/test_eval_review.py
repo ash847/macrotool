@@ -267,3 +267,89 @@ def test_markdown_subset():
     assert "<h3>Title</h3>" in out and "<strong>a</strong>" in out and "<code>b</code>" in out
     assert out.count("<ul>") == 2 and "<td>1</td>" in out and "<blockquote>" in out
     assert "&lt;b&gt;raw&lt;/b&gt;" in out
+
+
+# --------------------------------------------------------------------------- sharing through git
+
+
+import subprocess  # noqa: E402
+
+from v2.eval.review import GitProblem, load_new, share_scores  # noqa: E402
+
+
+def _sh(cwd, *args):
+    return subprocess.run(["git", "-C", str(cwd), *args], check=True, capture_output=True, text=True).stdout
+
+
+@pytest.fixture()
+def two_copies(tmp_path):
+    """A shared remote and two clones of it (the founder's and Vincent's), with one conversation committed."""
+    remote = tmp_path / "remote.git"
+    _sh(tmp_path, "init", "-q", "--bare", "-b", "main", str(remote))
+    a = tmp_path / "ash"
+    _sh(tmp_path, "clone", "-q", str(remote), str(a))
+    for who, repo in (("ash", a),):
+        _sh(repo, "config", "user.name", who); _sh(repo, "config", "user.email", f"{who}@example.com")
+    _sh(a, "checkout", "-q", "-b", "main")
+    root_a = a / "v2" / "eval" / "conversations"
+    _fake_conversation(root_a)
+    _sh(a, "add", "-A"); _sh(a, "commit", "-q", "-m", "conversation"); _sh(a, "push", "-q", "-u", "origin", "main")
+    v = tmp_path / "vincent"
+    _sh(tmp_path, "clone", "-q", str(remote), str(v))
+    _sh(v, "config", "user.name", "vincent"); _sh(v, "config", "user.email", "vincent@example.com")
+    return a, root_a, v, v / "v2" / "eval" / "conversations"
+
+
+def _conv(root):
+    return root / "20261214T000000Z-full-diag" / "001-brl-pays-at-target-r1"
+
+
+def test_share_pushes_only_my_scores_and_load_brings_them(two_copies):
+    a, root_a, v, root_v = two_copies
+    save_grade(_conv(root_a), _grade(), RUBRIC)
+    (a / "unrelated.txt").write_text("not mine to push", encoding="utf-8")       # other work in the folder
+    msg = share_scores(root_a, "ash")
+    assert msg.startswith("Shared: 1 conversation")
+    assert "unrelated.txt" not in _sh(a, "show", "--name-only", "HEAD")
+    assert _sh(a, "status", "--porcelain").strip() == "?? unrelated.txt"
+    assert share_scores(root_a, "ash").startswith("Nothing new to share")
+
+    message, changed = load_new(root_v)
+    assert changed and (_conv(root_v) / "grades" / "ash.json").exists()
+    assert load_new(root_v) == ("Already up to date.", False)
+
+
+def test_share_combines_with_newer_scores_from_someone_else(two_copies):
+    a, root_a, v, root_v = two_copies
+    save_grade(_conv(root_a), _grade(), RUBRIC)
+    share_scores(root_a, "ash")
+    save_grade(_conv(root_v), _grade(grader="vincent"), RUBRIC)      # Vincent hasn't loaded ash's scores yet
+    assert share_scores(root_v, "vincent").startswith("Shared")
+    load_new(root_a)
+    assert sorted(load_grades(_conv(root_a))) == ["ash", "vincent"]
+
+
+def test_share_never_pushes_other_unpushed_work(two_copies):
+    a, root_a, *_ = two_copies
+    (a / "work.txt").write_text("x", encoding="utf-8")
+    _sh(a, "add", "work.txt"); _sh(a, "commit", "-q", "-m", "other work")
+    save_grade(_conv(root_a), _grade(), RUBRIC)
+    assert "committed but not pushed" in share_scores(root_a, "ash")
+    assert _sh(a, "rev-list", "--count", "@{u}..HEAD").strip() == "2"
+
+
+def test_sharing_outside_a_repo_says_so(tmp_path):
+    folder = _fake_conversation(tmp_path)
+    save_grade(folder, _grade(), RUBRIC)
+    with pytest.raises(GitProblem, match="isn't in a git repository"):
+        share_scores(tmp_path, "ash")
+
+
+def test_other_websites_cannot_post(server):
+    base, _ = server
+    req = urllib.request.Request(base + "/load", data=b"{}", headers={"Content-Type": "application/json",
+                                                                      "Origin": "https://evil.example"})
+    with pytest.raises(urllib.error.HTTPError) as e:
+        urllib.request.urlopen(req)
+    assert e.value.code == 403
+    assert "Share my scores" in _get(base + "/") and "Load new" in _get(base + "/")
