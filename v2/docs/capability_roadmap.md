@@ -38,7 +38,7 @@ flowchart LR
   subgraph C3["3 · Explaining results"]
     direction TB
     H3["HAVE: standing vs #1, drivers in words,<br/>scenarios that help and hurt,<br/>payoff summaries, exclusions with reasons"]:::have
-    W3["WORKING ON: nothing in flight"]:::hold
+    W3["WORKING ON: daily P&L vol held to expiry<br/>(computed and tested; not yet in results)"]:::doing
     N3a["NEXT: why #1 beats #2, in words"]:::next
     N3b["NEXT: 'what you're betting on' warnings<br/>(e.g. pays nothing at your target)"]:::next
     N3c["NEXT: does #1 survive a nearer<br/>or further target?"]:::next
@@ -61,7 +61,8 @@ flowchart LR
     W5["ON HOLD"]:::hold
     N5a["LATER: Kelly with the PM's own odds"]:::hold
     N5b["LATER: premium budget"]:::hold
-    H5 --> W5 --> N5a & N5b
+    N5c["LATER: size to a daily vol budget"]:::hold
+    H5 --> W5 --> N5a & N5b & N5c
   end
 
   subgraph C6["6 · Chat evaluation"]
@@ -151,7 +152,14 @@ Why some structures beat others, in plain terms built from the ranking maths, no
 - The scenario lens, with its guidance; exclusions with reasons; how each follow-up answer would change the top
   three.
 
-**Working on**: nothing in flight.
+**Working on**: **daily P&L vol, held to expiry** (founder, 2026-12-14). How much each structure's mark is expected
+to move day to day over its life, so a PM with a daily vol budget can see which structure is the quieter way to
+express the view. Computed in `v2/engine/pnl_vol.py` by a fixed grid (about 20 dates × spot levels × the day's move),
+not Monte Carlo, so a rerun gives the same number. Tested: matches the engine's repricer leg by leg, moves under 1%
+when the grid is doubled, and agrees with a 20,000-path simulation within 0.7%. About 20–90 ms per structure. Not
+yet in any result: where it shows is the next decision.
+- **Deferred** (founder, 2026-12-14): stop-losses. The figure assumes the trade is held to expiry; a PM who runs a
+  stop would see less vol. Fix later by weighting each date by the chance the stop has not been hit.
 
 **Next**
 1. **Why #1 beats #2.** A short comparison of the top two by scenario group: where #2 loses ground, and how much.
@@ -192,7 +200,9 @@ correctly.
 equivalent unless the PM gives their own.
 
 **Later**: Kelly sizing with the PM's own odds (built in the app, not in V2); a premium budget ("spend at most
-0.5%"), which a PM has asked for.
+0.5%"), which a PM has asked for; sizing to a daily vol budget (notional = budget ÷ daily P&L vol, so the ranking
+becomes weighted P&L per unit of daily vol), once PMs have seen the daily vol figures (founder, 2026-12-14: after the
+figure is shown).
 
 ## 6. Chat evaluation
 
@@ -231,3 +241,4 @@ What was good or bad in a conversation, and how to make it better.
 
 - **2026-12-10** First version, from the founder's six capabilities.
 - **2026-12-10** Item 1.3 corrected: the trade-management overlays have no weights, so they need setting before the question can matter.
+- **2026-12-14** Daily P&L vol (held to expiry) in progress under 3; stop-loss weighting deferred; sizing to a daily vol budget added to 5 (later).
