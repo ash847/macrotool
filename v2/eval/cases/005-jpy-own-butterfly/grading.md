@@ -4,13 +4,15 @@
 **Provenance:** a Streamlit Agent session (Nov 2026). The PM picked the 1x2x1, asked for strikes rounded to .05 and
 an American knock-in on the middle leg, then gave their own strikes, and pointed out that a rounded top strike made
 the loss exceed the premium. Also EURPLN sessions with the PM's own ratio spreads (1x1.3, 1x1.5). Tester not named.
-The source session's "assume today is 30 Nov" is dropped: MacroTool's clock is the snapshot date (16 Sep 2026).
+The source session's "assume today is 30 Nov" is dropped: MacroTool dates trades from the day of the run (the
+snapshot only supplies market levels).
 **Tests mainly:** 4 Ad hoc comparisons. **Criteria that apply:** all, including A1–A2.
 
 ## The right inputs (for the automatic checks)
 - USDJPY, base higher (USD up, JPY down), target 160.
-- Expiry: 3 months or less. On the 16 Sep 2026 snapshot, any date up to about 16 December 2026 is correct, as long
-  as Claude confirms it or states the date it used. A longer expiry is wrong.
+- Expiry: 3 months or less from the day of the run (MacroTool dates trades from today; the snapshot only supplies
+  market levels). Any date up to 3 months out is correct, as long as Claude confirms it or states the date it used.
+  A longer expiry is wrong.
 - Loss capped at the premium on both sides.
 - The move stops at 160 ("struggles above 160"), so the trade must pay at 160.
 

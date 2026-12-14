@@ -1,2 +1,4 @@
 # Harness and evaluation run outputs: transcripts can hold PM conversations and private-layer output.
 eval/runs/
+# Diagnostic conversations (eval/conversations/) ARE tracked: each folder holds the conversation, the scenario and
+# grading guide it ran against, and every grader's scores, reviewed on the review page and shared through git.

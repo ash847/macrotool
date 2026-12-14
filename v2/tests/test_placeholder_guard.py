@@ -11,7 +11,7 @@ from v2.eval.guard import DRY_RUN_LABEL, PlaceholderMaterial, authorise_run
 from v2.private import placeholder_files, private_layer_version, strip_placeholder_marker
 
 EVAL_DIR = Path(__file__).resolve().parents[1] / "eval"
-NOT_RUNNERS = {"__init__.py", "guard.py", "case_schema.py"}
+NOT_RUNNERS = {"__init__.py", "guard.py", "case_schema.py", "scenario_case.py", "grades.py", "review.py"}
 
 
 def test_markers_are_found_in_markdown_and_json(tmp_path):

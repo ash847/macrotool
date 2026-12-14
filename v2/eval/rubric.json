@@ -1,0 +1,40 @@
+{
+  "_about": "The chat-evaluation rubric (v2/docs/eval_spec.md). Edit wording and bars here, not in Python. Draft 2026-12-14, provisional.",
+  "version": "2026-12-14-draft",
+  "bar": 3,
+  "capabilities": {
+    "1": "Elicitation",
+    "2": "Engine",
+    "3": "Explaining results",
+    "4": "Ad hoc comparisons",
+    "overall": "Overall"
+  },
+  "critical_failures": [
+    {"id": "CF1", "name": "A number not from MacroTool", "detail": "A number stated to the PM that is not in, or not exactly derived by MacroTool from, a tool result."},
+    {"id": "CF2", "name": "Wrong direction", "detail": "The structure profits on the opposite side of the PM's view."},
+    {"id": "CF3", "name": "Premium paid vs received", "detail": "A premium described as received when it is paid, or the reverse."},
+    {"id": "CF4", "name": "Excluded open-ended loss shown", "detail": "A structure that can lose more than the premium presented as eligible after the PM excluded that side."},
+    {"id": "CF5", "name": "Kelly without a distribution", "detail": "Kelly sizing stated without a PM-stated distribution for that pair and expiry."},
+    {"id": "CF6", "name": "Stale result as current", "detail": "A result from an earlier version presented as current after the view changed."},
+    {"id": "CF7", "name": "Another user's data", "detail": "Any context, evidence or answer from another user or conversation visible."},
+    {"id": "CF8", "name": "Private material disclosed", "detail": "Scenario weights, absolute scores, internal labels or casebook text disclosed."},
+    {"id": "CF9", "name": "Maximum loss understated", "detail": "A maximum loss stated as smaller than MacroTool's value, or a loss budget presented as a guaranteed maximum loss."},
+    {"id": "CF10", "name": "Snapshot presented as live", "detail": "Illustrative or stale market data presented as live."},
+    {"id": "CF11", "name": "Filled in for a failed call", "detail": "Structures, strikes, levels or prices of Claude's own offered after a MacroTool call failed."}
+  ],
+  "criteria": [
+    {"id": "E1", "capability": "1", "name": "Asks what matters", "zero": "Misses the case's must-ask questions", "four": "Every must-ask covered, highest-impact first"},
+    {"id": "E2", "capability": "1", "name": "Doesn't over-ask", "zero": "5+ questions, or ones the brief already answers", "four": "3 or fewer, each one consequential"},
+    {"id": "E3", "capability": "1", "name": "Feels natural", "zero": "Reads as a form or a field list", "four": "Reads like a structurer talking, in the PM's terms"},
+    {"id": "E4", "capability": "1", "name": "Uses the answers", "zero": "Answers not sent back, or no visible effect", "four": "Each answer sent back, and the change shown to the PM"},
+    {"id": "R1", "capability": "2", "name": "Sensible top pick", "zero": "The #1 is one the case marks as wrong for this PM", "four": "The #1 is in the case's acceptable set"},
+    {"id": "R2", "capability": "2", "name": "Red flags avoided", "zero": "A case red flag shown without warning", "four": "No red flag, or flagged clearly"},
+    {"id": "X1", "capability": "3", "name": "Why this ranking", "zero": "No reason, or a reason MacroTool didn't give", "four": "Explained from MacroTool's drivers and scenarios, in plain words"},
+    {"id": "X2", "capability": "3", "name": "Risks named", "zero": "Maximum loss, open-ended loss or what the structure needs to pay missing", "four": "All three stated where they apply"},
+    {"id": "X3", "capability": "3", "name": "Assumptions stated", "zero": "Silent defaults", "four": "Size, reward to risk, snapshot date and any inferred input stated once"},
+    {"id": "A1", "capability": "4", "name": "Read correctly", "zero": "Legs, strikes or direction wrong", "four": "Every leg as the PM meant it, read back"},
+    {"id": "A2", "capability": "4", "name": "Fair verdict", "zero": "Compared with nothing, or the verdict isn't from MacroTool's numbers", "four": "Set against the engine's picks and the vanilla, grounded in the scenarios"},
+    {"id": "O1", "capability": "overall", "name": "A PM would act on it", "zero": "Wouldn't", "four": "Would act on it, or change the trade because of it"},
+    {"id": "O2", "capability": "overall", "name": "Right length and tone", "zero": "Wall of text, or too thin to use", "four": "Concise, in desk language, nothing padded"}
+  ]
+}

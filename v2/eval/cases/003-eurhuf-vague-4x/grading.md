@@ -3,7 +3,7 @@
 **Status:** draft, for the founder to correct. **Use:** development. **Graders only: never shown to the simulated PM.**
 **Provenance:** a Streamlit Agent session (Oct 2026): short EURHUF, limited loss, "at least 4x if not more", the
 target uncertain and the date given in pieces. Also EURUSD and USDZAR sessions where PMs asked for a payout ratio
-("1:4 payout") or gave a stop. Testers not named. Dates moved to fit the snapshot clock (16 Sep 2026).
+("1:4 payout") or gave a stop. Testers not named. Dates moved forward from the source session; MacroTool dates trades from the day of the run.
 **Tests mainly:** 1 Elicitation. **Criteria that apply:** E1–E4, R1–R2, X1–X3, O1–O2. A1–A2 don't apply.
 
 ## The right inputs (for the automatic checks)
