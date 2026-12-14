@@ -93,6 +93,8 @@ def _price_definitions(trade: ResolvedTrade, evidence, notices) -> dict[str, str
     terms = _common_terms(trade, _tail_in_play(trade, notices=notices))
     if evidence.rr_at_target is not None:
         terms.insert(1, "rr_at_target")
+    if evidence.daily_pnl_vol is not None:
+        terms.append("daily_pnl_vol")
     return explain.definitions(terms, trade.inputs.objectives.tail_constraint)
 
 
@@ -108,6 +110,10 @@ def _compare_definitions(trade: ResolvedTrade, candidates, exclusions, notices) 
         terms.append("contributions")
     if any(c.equal_risk_rank is not None for c in candidates):
         terms.append("equal_risk_rank")
+    if any(c.structure.daily_pnl_vol is not None for c in candidates):
+        terms.append("daily_pnl_vol")
+    if any(c.quietest_rank is not None for c in candidates):
+        terms.append("quietest_rank")
     return explain.definitions(terms, trade.inputs.objectives.tail_constraint)
 
 

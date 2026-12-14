@@ -22,6 +22,8 @@ import hashlib
 import json
 import math
 import re
+import threading
+from collections import OrderedDict
 from contextlib import contextmanager
 from contextvars import ContextVar
 from dataclasses import dataclass, field
@@ -33,6 +35,7 @@ from v2.engine.config import ConfigBundle, pinned_config
 from v2.contracts.common import Assumption, Money, Notice, Source
 from v2.contracts.context import AnalysisInputs
 from v2.contracts.structures import (
+    DailyPnlVol,
     MarketEvidence,
     PricedLeg,
     ResolvedView,
@@ -160,6 +163,36 @@ def _cached(trade: "ResolvedTrade", what: str, build):
     if key not in cache:
         cache[key] = build()
     return cache[key]
+
+
+# Daily P&L vol per unit notional, keyed by market inputs + package. It does not depend on the notional or on any
+# PM answer, so the elicitor's re-runs and follow-ups on the same trade reuse it. Bounded; shared across requests.
+_DAILY_VOL_CACHE: OrderedDict = OrderedDict()
+_DAILY_VOL_CACHE_MAX = 4096
+_DAILY_VOL_LOCK = threading.Lock()
+DAILY_VOL_BASIS = ("Held to expiry with no stop or early exit; spot moves at today's implied vol for the expiry, "
+                   "around the forward; vanilla legs keep the smile.")
+
+
+def daily_pnl_vol_per_unit(snapshot_id: str, trade: "ResolvedTrade", family: str, variant):
+    """The engine-layer daily P&L vol (per unit notional) of one priced variant, or None if not covered."""
+    from v2.engine.pnl_vol import package_daily_pnl_vol, package_for
+
+    pkg = package_for(family, variant, trade.is_call)
+    if pkg is None or not pkg.features:
+        return None
+    ms, surface = trade.setup.market_state, trade.setup.surface
+    key = (snapshot_id, trade.pair, ms.spot, ms.vol, ms.T, ms.r_d, ms.r_f, surface is not None, pkg)
+    with _DAILY_VOL_LOCK:
+        if key in _DAILY_VOL_CACHE:
+            _DAILY_VOL_CACHE.move_to_end(key)
+            return _DAILY_VOL_CACHE[key]
+    out = package_daily_pnl_vol(pkg, spot=ms.spot, vol=ms.vol, T=ms.T, r_d=ms.r_d, r_f=ms.r_f, surface=surface)
+    with _DAILY_VOL_LOCK:
+        _DAILY_VOL_CACHE[key] = out
+        while len(_DAILY_VOL_CACHE) > _DAILY_VOL_CACHE_MAX:
+            _DAILY_VOL_CACHE.popitem(last=False)
+    return out
 
 
 class EngineFacade:
@@ -591,8 +624,10 @@ class EngineFacade:
             notional=s.notional, capped=s.notional_basis == "capped", budget=budget,
         ) for s in scored])
         candidates, spec_by_id = [], {}
-        for rank, s in enumerate(scored, 1):
-            ev = self._evidence(trade, s, stamp)
+        evidence = [self._evidence(trade, s, stamp) for s in scored]
+        quiet = explain.quietest_ranks([None if (e.daily_pnl_vol is None or e.daily_pnl_vol.amount is None)
+                                        else e.daily_pnl_vol.amount.amount for e in evidence])
+        for rank, (s, ev) in enumerate(zip(scored, evidence), 1):
             if s.spec is not None:
                 spec_by_id[ev.evidence_id] = s.spec
             pos, neg = self._attribution(s, cell_ids, v2_labels)
@@ -600,6 +635,7 @@ class EngineFacade:
                 structure=ev, pnl_by_cell=self._cell_pnl(trade, s), origin=s.origin, rank=rank,
                 contributors=pos, detractors=neg,
                 standing=standing[rank - 1], drivers=explain.driver_roles(driver_contribs(s.scenario.score)),
+                quietest_rank=quiet[rank - 1],
                 **risk[rank - 1],
             ))
         exclusions = [e.model_copy(update={"family": public_family(e.family), "family_name": _family_name(e.family)})
@@ -834,6 +870,21 @@ class EngineFacade:
                 "unbounded" if status == "unbounded" else "unknown"),
             can_lose_beyond_premium=v.can_lose_beyond_premium,
             lower_spot_tail=v.lower_spot_tail, higher_spot_tail=v.higher_spot_tail,
+            daily_pnl_vol=self._daily_pnl_vol(trade, s),
+        )
+
+    def _daily_pnl_vol(self, trade: ResolvedTrade, s: _Scored) -> DailyPnlVol | None:
+        d = daily_pnl_vol_per_unit(self.market.ref.snapshot_id, trade, s.family, s.variant)
+        if d is None:
+            return None
+        n, base = s.notional, trade.base_ccy
+        peak_days = max(d.profile, key=lambda p: p[1])[0]
+        return DailyPnlVol(
+            pct=d.daily_vol_pct * 100.0,
+            amount=None if n is None else Money(amount=d.daily_vol_pct * n, currency=base),
+            peak_pct=d.peak_daily_vol_pct * 100.0,
+            peak=None if n is None else Money(amount=d.peak_daily_vol_pct * n, currency=base),
+            peak_business_days_to_expiry=peak_days, business_days=d.n_business_days, basis=DAILY_VOL_BASIS,
         )
 
 

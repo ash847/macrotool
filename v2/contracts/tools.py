@@ -227,6 +227,10 @@ class CandidateResult(Frozen):
                                   "worst scenario. Explains size effects; never re-rank on it. None when unsized.")
     worst_loss_vs_budget_pct: float | None = Field(
         default=None, description="Worst scenario loss at this notional, as % of the loss budget. Fixed-loss sizing only.")
+    quietest_rank: int | None = Field(
+        default=None, description="Where it ranks by expected daily P&L vol at its notional (structure.daily_pnl_vol), "
+                                  "1 = quietest. For a PM's daily vol budget; never re-rank on it. None when the "
+                                  "candidate is unsized or has no daily P&L vol.")
     sizing_flag: str | None = Field(
         default=None, description="Set when size distorts the comparison (capped at 10× capital, or worst scenario "
                                   "loss well above the budget), in words with the equal-risk rank. Relay it.")

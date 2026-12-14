@@ -156,8 +156,10 @@ Why some structures beat others, in plain terms built from the ranking maths, no
 to move day to day over its life, so a PM with a daily vol budget can see which structure is the quieter way to
 express the view. Computed in `v2/engine/pnl_vol.py` by a fixed grid (about 20 dates × spot levels × the day's move),
 not Monte Carlo, so a rerun gives the same number. Tested: matches the engine's repricer leg by leg, moves under 1%
-when the grid is doubled, and agrees with a 20,000-path simulation within 0.7%. About 20–90 ms per structure. Not
-yet in any result: where it shows is the next decision.
+when the grid is doubled, and agrees with a 20,000-path simulation within 0.7%. About 20–90 ms per structure.
+Now in every priced and compared structure (amount at its notional and % of notional, with the noisiest day),
+plus a "quietest" order among compared structures that explains and never re-ranks. Claude brings it in when
+the PM talks about a daily vol budget or P&L noise. Built and tested; not yet deployed or tried live.
 - **Deferred** (founder, 2026-12-14): stop-losses. The figure assumes the trade is held to expiry; a PM who runs a
   stop would see less vol. Fix later by weighting each date by the chance the stop has not been hit.
 
@@ -241,4 +243,4 @@ What was good or bad in a conversation, and how to make it better.
 
 - **2026-12-10** First version, from the founder's six capabilities.
 - **2026-12-10** Item 1.3 corrected: the trade-management overlays have no weights, so they need setting before the question can matter.
-- **2026-12-14** Daily P&L vol (held to expiry) in progress under 3; stop-loss weighting deferred; sizing to a daily vol budget added to 5 (later).
+- **2026-12-14** Daily P&L vol (held to expiry) in progress under 3, now in price and compare results; stop-loss weighting deferred; sizing to a daily vol budget added to 5 (later).

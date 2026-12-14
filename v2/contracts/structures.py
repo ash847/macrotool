@@ -198,6 +198,22 @@ class PricedLeg(Frozen):
     read_as: str = Field(description="How the input anchor was read, e.g. '5.60 read as a strike'.")
 
 
+class DailyPnlVol(Frozen):
+    """How much the structure's mark is expected to move from one business day to the next, held to expiry.
+    For a PM with a daily P&L vol budget: the lower figure is the quieter way to hold the view."""
+
+    pct: float = Field(description=(
+        "Expected daily P&L vol, % of notional: one standard deviation of a day's mark-to-market P&L, "
+        "averaged over every business day to expiry."))
+    amount: Money | None = Field(description="The same at the structure's notional. None when unsized.")
+    peak_pct: float = Field(description="The noisiest single day's expected vol, % of notional.")
+    peak: Money | None = Field(description="The same at the structure's notional. None when unsized.")
+    peak_business_days_to_expiry: int = Field(ge=1, description=(
+        "When the noisiest day comes, in business days before expiry (1 = the last day)."))
+    business_days: int = Field(ge=1, description="Business days from today to expiry.")
+    basis: str = Field(description="What the figure assumes (held to expiry, no stop, spot at today's implied vol).")
+
+
 class StructureEvidence(EvidenceStamp):
     """Priced facts for one structure under one context version."""
 
@@ -228,3 +244,6 @@ class StructureEvidence(EvidenceStamp):
     can_lose_beyond_premium: bool | None
     lower_spot_tail: bool | None
     higher_spot_tail: bool | None
+    daily_pnl_vol: DailyPnlVol | None = Field(default=None, description=(
+        "Expected day-to-day P&L vol of this structure held to expiry. None when MacroTool does not compute it "
+        "for this structure."))

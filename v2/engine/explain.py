@@ -166,3 +166,11 @@ def equal_risk(rows) -> list[dict]:
                 flag = w[key].format(share=share, rank=rank[i])
         out.append({"equal_risk_rank": rank.get(i), "worst_loss_vs_budget_pct": share, "sizing_flag": flag})
     return out
+
+
+def quietest_ranks(daily_vols: list[float | None]) -> list[int | None]:
+    """Rank by expected daily P&L vol at notional, 1 = quietest, in the candidates' order. None stays unranked;
+    ties keep the ranking order. Explains a daily vol budget; never re-ranks."""
+    order = sorted((i for i, v in enumerate(daily_vols) if v is not None), key=lambda i: (daily_vols[i], i))
+    rank = {i: n for n, i in enumerate(order, 1)}
+    return [rank.get(i) for i in range(len(daily_vols))]
