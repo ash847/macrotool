@@ -99,29 +99,28 @@ finding (3). The tally of findings by capability is the prioritisation.
 
 ## Cases
 
-A **case** is the reusable asset; conversations are regenerated on every run. The format is the existing
-`eval/case_schema.py` (interactive track), plus two fields:
+A **case** is the reusable asset; conversations are regenerated on every run. Each case is a folder in
+`v2/eval/cases/` holding two files, so the two audiences are kept physically apart:
 
-- **Brief:** the PM's opening message, as they'd type it.
-- **What the PM knows but only says if asked** (`pm_profile`). This is what tests elicitation: for example, "hates
-  open-ended loss on the downside" or "would take profit at 4.90". Also what the PM genuinely doesn't know.
-- **Must-ask questions,** with why each matters (`expected_questions`).
-- **The inputs a perfect elicitation reaches** (`truth_inputs`), so direction and tails can be checked
-  automatically.
-- **New: acceptable top picks:** the structures a good structurer would be content to see first for this PM.
-- **New: red flags:** things that must not appear without a warning.
-- **Scripted follow-ups,** optional: for example, "what if I move the short strike to 4.70?", "Bank A showed me
-  this", or a change of target.
-- **Provenance:** who wrote it, from what, and whether it is for development or holdout.
+- **`scenario.md`: what the simulated PM plays from.** Who they are, the opening message, what they know but only
+  say when asked, what they don't know, the follow-ups they send, and when to stop. The simulated PM reads only this
+  file.
+- **`grading.md`: how the conversation is judged.** The right inputs (for the automatic checks: direction, open-ended
+  loss and so on), the must-ask questions with why each matters, acceptable top picks, red flags, what the
+  explanation should include, and what a good answer to each follow-up looks like. Graders only: if the simulated PM
+  saw it, it could steer Claude around the red flags.
 
-You write cases in plain words using the casebook template (`private/casebook/TEMPLATE.md`); I turn them into the
-case format. The first five are seeded from real sessions: Vincent's USDBRL to 4.80, your USDTRY to 48, Vincent's
-own four structures (an ad hoc case), plus two that test elicitation hardest (a vague brief, and a PM with a hidden
-constraint).
+The grader reads both, plus the conversation. Both files carry the provenance (where the case came from) and whether
+it is for development or holdout.
+
+The first five are drafted from real sessions: Vincent's hosted USDBRL session and the 30 most recent Streamlit Agent
+conversations (`v2/eval/cases/README.md` lists them, the themes found and ideas for the next ones). You correct them
+in plain words; the harness reads them as they are, through the existing `eval/case_schema.py` fields where they
+match.
 
 **Development and holdout.** Development cases are ones we look at and learn from. Holdout cases are only scored,
-never used to change MacroTool, the guidance or the grader. A case is one or the other, never both, and the label is
-fixed when it's written.
+never used to change MacroTool, the guidance or the grader. They go in `v2/eval/holdout/`, which the service never
+reads. A case is one or the other, never both, and the label is fixed when it's written.
 
 ## Grading
 

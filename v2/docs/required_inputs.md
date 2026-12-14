@@ -7,7 +7,8 @@ Things only you can supply, all doable offline. They are listed in the order the
 ## Now: unblocks Stage 3
 
 ### 1. Seed casebook (start with 5, aim for 20–30)
-- **What:** worked examples of how you think through a trade. Use `v2/private/casebook/TEMPLATE.md`, one file per case in `v2/private/casebook/cases/`. Plain words, no numbers needed. Rough notes or voice-note transcripts are fine; engineering will structure them.
+- **Changed 2026-12-14:** per-trade casebook entries are replaced. Evaluation cases (a scenario plus a grading guide) are in `v2/eval/cases/`, with five drafted for you to correct. The casebook becomes one master set of method notes, written later from graded runs (`v2/private/casebook/README.md`). The rest of this item is the original brief, kept for reference.
+- **What (original):** worked examples of how you think through a trade, one file per case. Plain words, no numbers needed. Rough notes or voice-note transcripts are fine; engineering will structure them.
 - **Why:** every question MacroTool asks beyond the two seed rules, and everything `assess_trade` knows, comes from these. Without them the private layer has nothing to beat a public model with.
 - **Start with 5** so we can check the format works before you write the rest.
 - **Mix:**
