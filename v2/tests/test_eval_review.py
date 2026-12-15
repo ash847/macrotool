@@ -338,6 +338,25 @@ def test_share_never_pushes_other_unpushed_work(two_copies):
     assert _sh(a, "rev-list", "--count", "@{u}..HEAD").strip() == "2"
 
 
+def test_share_works_when_git_has_no_name_or_email(two_copies, tmp_path, monkeypatch):
+    """Vincent's git may never have been given a name or email: sharing still commits, rebases and pushes,
+    under the grader's name, without changing his git settings."""
+    a, root_a, v, root_v = two_copies
+    _sh(v, "config", "--unset", "user.name"); _sh(v, "config", "--unset", "user.email")
+    empty = tmp_path / "empty-gitconfig"; empty.write_text("", encoding="utf-8")
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(empty))
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
+    for var in ("GIT_AUTHOR_NAME", "GIT_AUTHOR_EMAIL", "GIT_COMMITTER_NAME", "GIT_COMMITTER_EMAIL", "EMAIL"):
+        monkeypatch.delenv(var, raising=False)
+    save_grade(_conv(root_a), _grade(), RUBRIC)
+    share_scores(root_a, "ash")                                    # upstream moves on, so Vincent's share rebases
+    save_grade(_conv(root_v), _grade(grader="vincent"), RUBRIC)
+    assert share_scores(root_v, "vincent").startswith("Shared")
+    assert _sh(v, "log", "-1", "--format=%an <%ae> / %cn <%ce>").strip() == (
+        "vincent <vincent@macrotool-eval.invalid> / vincent <vincent@macrotool-eval.invalid>")
+    assert subprocess.run(["git", "-C", str(v), "config", "user.name"], capture_output=True).returncode != 0
+
+
 def test_sharing_outside_a_repo_says_so(tmp_path):
     folder = _fake_conversation(tmp_path)
     save_grade(folder, _grade(), RUBRIC)

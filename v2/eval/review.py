@@ -172,6 +172,19 @@ def _conversation_count(root: Path) -> int:
     return sum(1 for _ in root.glob("*/*/record.json")) if root.exists() else 0
 
 
+def _identity(repo: Path, grader: str) -> list:
+    """`-c` options naming the grader when this computer's git has no name or email set.
+
+    Sharing makes a commit (and may rebase it), which git refuses without an identity. The fallback applies
+    to those commands only; nothing is written to the person's git settings."""
+    opts = []
+    if not _git(repo, "config", "user.name", check=False).stdout.strip():
+        opts += ["-c", f"user.name={grader}"]
+    if not _git(repo, "config", "user.email", check=False).stdout.strip():
+        opts += ["-c", f"user.email={grader}@macrotool-eval.invalid"]
+    return opts
+
+
 def share_scores(root: Path, grader: str) -> str:
     if not GRADER_NAME.match(grader):
         raise GitProblem("Pick who you're scoring as first.")
@@ -183,14 +196,15 @@ def share_scores(root: Path, grader: str) -> str:
     staged = _git(repo, "diff", "--cached", "--name-only", "--", spec).stdout.split()
     if not staged:
         return f"Nothing new to share: every score saved as {grader} is already shared."
-    _git(repo, "commit", "-q", "-m", f"Scores from {grader} ({len(staged)} conversation(s))", "--", spec)
+    who = _identity(repo, grader)
+    _git(repo, *who, "commit", "-q", "-m", f"Scores from {grader} ({len(staged)} conversation(s))", "--", spec)
     _git(repo, "fetch", "-q")
     others = int(_git(repo, "rev-list", "--count", "@{u}..HEAD~1").stdout.strip() or 0)
     if others:
         return (f"Your scores are committed but not pushed: this branch also has {others} other unpushed "
                 "commit(s), and this button only pushes scores. Push when you're ready, or ask Claude.")
     if int(_git(repo, "rev-list", "--count", "HEAD..@{u}").stdout.strip() or 0):
-        res = _git(repo, "pull", "-q", "--rebase", "--autostash", check=False)
+        res = _git(repo, *who, "pull", "-q", "--rebase", "--autostash", check=False)
         if res.returncode != 0:
             _git(repo, "rebase", "--abort", check=False)
             raise GitProblem("Your scores are committed, but couldn't be combined with the latest changes. "
