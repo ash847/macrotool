@@ -485,3 +485,32 @@ def test_guidance_states_size_and_ratio_on_the_first_reply():
     from pathlib import Path
     text = Path(__file__).resolve().parents[1].joinpath("public", "guidance.md").read_text(encoding="utf-8")
     assert "100m USD linear equivalent for 3-to-1 reward to risk" in text and "Don't ask about either" in text
+
+
+def test_compare_shows_the_two_best_vanillas_and_states_the_rule(svc):
+    """Founder, 2026-12-15: two vanillas (not one) as the benchmark, and the PM is told what's shown."""
+    v1 = _brl(svc)
+    r = svc.compare_structures(CompareStructuresRequest(context=_ref(v1), engine_alternatives=6), ME)
+    vanillas = [c for c in r.candidates if c.origin == "vanilla_reference"]
+    assert len(vanillas) == 2
+    assert len({tuple(l.strike for l in c.structure.legs) for c in vanillas}) == 2       # two different strikes
+    assert vanillas[0].rank < vanillas[1].rank                                          # best first
+    assert not any(c.structure.family == "vanilla" for c in r.candidates if c.origin == "engine_alternative")
+    others = [c.structure.family for c in r.candidates if c.origin == "engine_alternative"]
+    assert len(others) == len(set(others))                                              # one of each other type
+    assert r.selection_rule.startswith(
+        "MacroTool shows the two best-scoring vanillas and the best construction of each other structure type")
+    assert "available on request" in r.selection_rule
+    assert "two best-scoring single options" in r.definitions["vanilla_reference"]
+
+
+def test_selection_rule_follows_the_request(svc):
+    v1 = _brl(svc)
+    r = svc.compare_structures(CompareStructuresRequest(
+        context=_ref(v1), include_vanilla=False, engine_alternatives=10,
+        per_family=3, families=("1x2_spread",)), ME)
+    assert r.selection_rule.startswith("MacroTool shows up to three constructions of each of these types: 1x2 spread")
+    assert "vanilla" not in r.selection_rule
+    named = svc.compare_structures(CompareStructuresRequest(
+        context=_ref(v1), candidates=(StructureSpec(grammar="1x2 25d/10d"),)), ME)
+    assert named.selection_rule.startswith("MacroTool shows every structure the PM named and the two best-scoring vanillas")

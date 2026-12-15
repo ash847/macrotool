@@ -98,6 +98,18 @@ def _price_definitions(trade: ResolvedTrade, evidence, notices) -> dict[str, str
     return explain.definitions(terms, trade.inputs.objectives.tail_constraint)
 
 
+def _selection_rule(req: CompareStructuresRequest, candidates) -> str | None:
+    from v2.engine import explain
+    from v2.engine.facade import VANILLAS_SHOWN
+
+    if not candidates:
+        return None
+    return explain.selection_rule(
+        include_vanilla=req.include_vanilla, vanillas=VANILLAS_SHOWN,
+        alternatives=any(c.origin == "engine_alternative" for c in candidates),
+        per_family=req.per_family, families=tuple(req.families), named=bool(req.candidates))
+
+
 def _compare_definitions(trade: ResolvedTrade, candidates, exclusions, notices) -> dict[str, str]:
     from v2.engine import explain
 
@@ -290,6 +302,7 @@ class MacroToolService:
                 notices=(*trade.notices, *notices), resolved_view=trade.resolved_view, sizing_basis=facade.sizing_basis(trade),
                 market=facade.market_evidence(trade, stamp), scenarios=scenarios,
                 scenario_lens=facade.scenario_lens(trade), candidates=tuple(candidates), exclusions=tuple(exclusions), alternatives_basis=basis,
+                selection_rule=_selection_rule(req, candidates),
                 definitions=_compare_definitions(trade, candidates, exclusions, notices),
                 would_change=self._would_change(facade, ctx, trade, bundle, today),
                 **self._ctx_fields(ctx, stamp),

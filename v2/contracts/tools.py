@@ -325,6 +325,11 @@ class CompareStructuresResult(_AnalysisResult):
     alternatives_basis: str | None = Field(
         default=None, description="Plain statement of how engine alternatives were chosen. Set when any were added."
     )
+    selection_rule: str | None = Field(
+        default=None,
+        description="How MacroTool chose which structures to show (how many vanillas, how many of each other "
+                    "type). Tell the PM once per trade, with the first results, so they know other strikes and "
+                    "more constructions are available.")
     definitions: dict[str, str] = Field(
         default_factory=dict,
         description="Plain definitions of the terms this result uses (R:R, target distance, stop, "

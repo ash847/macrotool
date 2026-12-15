@@ -119,6 +119,35 @@ def definitions(terms, tail_constraint: str | None = None) -> dict[str, str]:
     return out
 
 
+def selection_rule(*, include_vanilla: bool, vanillas: int, alternatives: bool, per_family: int,
+                   families: tuple[str, ...] = (), named: bool = False) -> str | None:
+    """How compare_structures chose what it shows, in words the host can pass on to the PM.
+
+    ``vanillas`` is how many vanillas the rule shows (facade.VANILLAS_SHOWN)."""
+    count = {1: "one", 2: "two", 3: "three", 4: "four", 5: "five"}
+    parts = []
+    if named:
+        parts.append("every structure the PM named")
+    if include_vanilla:
+        parts.append("the best-scoring vanilla" if vanillas == 1 else
+                     f"the {count.get(vanillas, vanillas)} best-scoring vanillas")
+    if alternatives:
+        scope = ("the best construction" if per_family == 1 else
+                 f"up to {count.get(per_family, per_family)} constructions")
+        if families:
+            parts.append(f"{scope} of each of these types: " + ", ".join(family_name(f) for f in families))
+        else:
+            parts.append(f"{scope} of each {'other ' if include_vanilla else ''}structure type")
+    if not parts:
+        return None
+    listed = parts[0] if len(parts) == 1 else ", ".join(parts[:-1]) + " and " + parts[-1]
+    return (f"MacroTool shows {listed}, ranked by scenario-weighted P&L. Vanilla strikes run from "
+            "at-the-money-forward out to 10 delta. Other strikes and more constructions of any type are "
+            "available on request.") if include_vanilla else \
+        (f"MacroTool shows {listed}, ranked by scenario-weighted P&L. More constructions of any type are "
+         "available on request.")
+
+
 def family_name(family: str) -> str:
     """Short desk name for an engine family (e.g. european_rko → ERKO)."""
     names = words()["family_names"]

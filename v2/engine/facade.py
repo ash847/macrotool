@@ -58,6 +58,11 @@ from v2.engine.structures import ReadStructure, StructureNotSupported, engine_fa
 DEFAULT_CAPITAL = 100_000_000.0  # base-ccy units; sizing is linear in capital, so rankings do not depend on it
 
 
+# How many vanillas compare_structures shows as the plain benchmark (best first). Every other family shows
+# per_family constructions (default 1). Stated to the PM through CompareStructuresResult.selection_rule.
+VANILLAS_SHOWN = 2
+
+
 class Unsupported(Exception):
     """The request cannot be analysed as given. ``code`` is a stable notice code."""
 
@@ -555,9 +560,9 @@ class EngineFacade:
                                             reason=e.message))
 
         if include_vanilla:
-            vanilla, filtered = self._vanilla_reference(trade)
-            if vanilla is not None:
-                scored.append(vanilla)
+            vanillas, filtered = self._vanilla_reference(trade)
+            if vanillas:
+                scored.extend(vanillas)
             elif filtered:
                 notices.append(Notice(code="NO_VANILLA_REFERENCE", message=(
                     "No vanilla makes money at the target once its premium is counted, so none is shown "
@@ -662,8 +667,9 @@ class EngineFacade:
             driver_meanings=explain.driver_meanings(), note=explain.lens_note(),
         )
 
-    def _vanilla_reference(self, trade: ResolvedTrade) -> _Scored | None:
-        """Best-scoring vanilla from the engine's curated menu (ATMF … 10Δ)."""
+    def _vanilla_reference(self, trade: ResolvedTrade) -> tuple[list[_Scored], bool]:
+        """The VANILLAS_SHOWN best-scoring vanillas from the engine's curated menu (ATMF … 10Δ), best first,
+        and whether the PM's target-precision preference removed every one."""
         from analytics.structure_pricer import price_variants
 
         b = trade.budget
@@ -677,15 +683,16 @@ class EngineFacade:
             )
             return [(v, self._score(trade, "vanilla", v)) for v in variants]
 
-        best, filtered = None, False
+        kept, filtered = [], False
         for v, scenario in _cached(trade, "vanilla", build):
             if target_precision_exclusion_reason(trade, "vanilla", v):
                 filtered = True
                 continue
             s = self._engine_built(trade, "vanilla", v, None, "vanilla_reference", scenario)
-            if s.score_ccy is not None and (best is None or s.score_ccy > best.score_ccy):
-                best = s
-        return best, filtered and best is None
+            if s.score_ccy is not None:
+                kept.append(s)
+        kept.sort(key=lambda s: -s.score_ccy)
+        return kept[:VANILLAS_SHOWN], filtered and not kept
 
     def _engine_built(self, trade, family, variant, legs_struct, origin, scenario) -> _Scored:
         from knowledge_engine.tail_policy import assign_variant_tails
