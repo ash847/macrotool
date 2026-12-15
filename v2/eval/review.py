@@ -362,9 +362,10 @@ def _pretty(text: str) -> str:
 
 def conversation_html(record: dict) -> str:
     out = []
+    pm = "PM" if (record.get("authorisation") or {}).get("kind") == "live" else "PM (simulated)"
     for e in record["events"]:
         if e["role"] == "pm":
-            out.append(f"<div class='msg pm'><div class='who'>PM (simulated)</div>{md_to_html(e['text'])}</div>")
+            out.append(f"<div class='msg pm'><div class='who'>{pm}</div>{md_to_html(e['text'])}</div>")
         elif e["role"] == "host":
             out.append(f"<div class='msg claude'><div class='who'>Claude</div>{md_to_html(e['text'])}</div>")
         elif e["role"] == "stop":
@@ -477,6 +478,7 @@ def conversation_page(folder: Path, run: str, conv: str, grader: str, rubric: di
              f"{record.get('seconds')} s" + (f" · ${cost:.2f}" if isinstance(cost, (int, float)) else ""))
     label = {"diagnostic": "Diagnostic run: MacroTool as shipped, scored to find what to fix.",
              "dry_run": "Dry run on placeholder material: tests the harness only, not a result.",
+             "live": "Live conversation: a real PM talking to Claude with MacroTool. No scenario or grading guide.",
              "preview": "PREVIEW: stand-in models wrote both sides of this conversation. It shows the page, not MacroTool."}
     banner = label.get(record.get("preview") and "preview" or auth.get("kind"), "")
     graders = sorted(set(KNOWN_GRADERS) | set(grades))

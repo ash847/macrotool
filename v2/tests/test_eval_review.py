@@ -269,6 +269,14 @@ def test_markdown_subset():
     assert "&lt;b&gt;raw&lt;/b&gt;" in out
 
 
+def test_a_live_conversation_shows_a_real_pm():
+    from v2.eval.review import conversation_html
+    events = [{"role": "pm", "text": "usdbrl to 4.80 in 3m"}]
+    assert "PM (simulated)" in conversation_html({"authorisation": {"kind": "diagnostic"}, "events": events})
+    live = conversation_html({"authorisation": {"kind": "live"}, "events": events})
+    assert "<div class='who'>PM</div>" in live and "simulated" not in live
+
+
 # --------------------------------------------------------------------------- sharing through git
 
 
