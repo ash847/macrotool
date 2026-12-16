@@ -478,7 +478,7 @@ def conversation_page(folder: Path, run: str, conv: str, grader: str, rubric: di
              f"{record.get('seconds')} s" + (f" · ${cost:.2f}" if isinstance(cost, (int, float)) else ""))
     label = {"diagnostic": "Diagnostic run: MacroTool as shipped, scored to find what to fix.",
              "dry_run": "Dry run on placeholder material: tests the harness only, not a result.",
-             "live": "Live conversation: a real PM talking to Claude with MacroTool. No scenario or grading guide.",
+             "live": "Live conversation: a real PM talking to Claude with MacroTool. No scenario; the grading guide was written afterwards.",
              "preview": "PREVIEW: stand-in models wrote both sides of this conversation. It shows the page, not MacroTool."}
     banner = label.get(record.get("preview") and "preview" or auth.get("kind"), "")
     graders = sorted(set(KNOWN_GRADERS) | set(grades))

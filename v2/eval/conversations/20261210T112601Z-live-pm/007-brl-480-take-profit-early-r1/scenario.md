@@ -1,6 +1,6 @@
 # 007 · USDBRL to 4.80 in 3m: top 5, take profit early (live PM)
 
-**Live conversation, not a scenario.** A real PM (Vincent) talking to Claude (`claude-opus-5-5`) in the Claude desktop app with the MacroTool v2 connector, 10 Dec 2026 11:26 to 11 Dec 2026 08:16 UTC. There is no scenario file and no grading guide: score it against the rubric directly.
+**Live conversation, not a scenario.** A real PM (Vincent) talking to Claude (`claude-opus-5-5`) in the Claude desktop app with the MacroTool v2 connector, 10 Dec 2026 11:26 to 11 Dec 2026 08:16 UTC. There is no scenario file; the grading guide was written afterwards from the conversation.
 
 ## Opening message
 "I think $brl will move down to 4.80 in 3m. What are the best 5 trades?"

@@ -1,6 +1,6 @@
 # 006 · USDBRL to 4.80 in 3m: the best derivatives trades (live PM)
 
-**Live conversation, not a scenario.** A real PM (Vincent) talking to Claude (`claude-opus-5-5`) in the Claude desktop app with the MacroTool v2 connector, 10 Dec 2026 07:44 to 10 Dec 2026 08:43 UTC. There is no scenario file and no grading guide: score it against the rubric directly.
+**Live conversation, not a scenario.** A real PM (Vincent) talking to Claude (`claude-opus-5-5`) in the Claude desktop app with the MacroTool v2 connector, 10 Dec 2026 07:44 to 10 Dec 2026 08:43 UTC. There is no scenario file; the grading guide was written afterwards from the conversation.
 
 ## Opening message
 "I think $brl will go to 4.80 in 3m what are the best derivatives trades?"
