@@ -1,0 +1,64 @@
+{
+  "grader": "vincent",
+  "rubric_version": "2026-12-16-draft",
+  "graded_at": "2026-12-16T10:43:19+00:00",
+  "critical_failures": {},
+  "scores": {
+    "E1": {
+      "score": 4,
+      "reason": "",
+      "capability": "1"
+    },
+    "E2": {
+      "score": 2,
+      "reason": "Clarifying questions are good but there are too many questions (+answers) after the first run \" Questions:\n\nDo you need to make money if spot lands exactly at 6.6338? Or, put another way, is the target aggressive enough, so that's roughly where it stops? A yes to either changes the top three to 1x2 spread 40\u0394/20\u0394, Seagull ATMF/25\u0394 + 25\u0394 wing, and 1x1.5 spread 40\u0394/20\u0394. Those are closer-in constructions. If instead you think spot can easily carry on past the target and you want to participate, only the 40\u0394 vanilla remains.\nWhat's your appetite for being short options?\nNone: the top three become ERKO, 1x2x1 butterfly and a Digital (~15% premium).\nOnly short if USDCNH falls: the seagull drops out and the 1x1.5 comes in.\nOnly short if it rises: the 1x2 drops out and the ERKO leads.\"",
+      "capability": "1"
+    },
+    "E3": {
+      "score": 4,
+      "reason": "",
+      "capability": "1"
+    },
+    "E4": {
+      "score": 4,
+      "reason": "",
+      "capability": "1"
+    },
+    "R1": {
+      "score": 1,
+      "reason": "All otm  - Only top 5 + vanilla ref",
+      "capability": "2"
+    },
+    "X1": {
+      "score": 4,
+      "reason": "",
+      "capability": "3"
+    },
+    "X2": {
+      "score": 4,
+      "reason": "",
+      "capability": "3"
+    },
+    "A1": {
+      "score": "n/a",
+      "reason": "",
+      "capability": "4"
+    },
+    "A2": {
+      "score": 2,
+      "reason": "The 2 tables at the end do not clearly display r:r even though the comparison is focusing on paying at the target,",
+      "capability": "4"
+    },
+    "O1": {
+      "score": 3,
+      "reason": "",
+      "capability": "overall"
+    },
+    "O2": {
+      "score": 3,
+      "reason": "",
+      "capability": "overall"
+    }
+  },
+  "note": "Decent handling of difficult PM. Some of metrics are missing (r:r) ....(also how much overshoot drives results in %) and could have helped to argue the case better."
+}

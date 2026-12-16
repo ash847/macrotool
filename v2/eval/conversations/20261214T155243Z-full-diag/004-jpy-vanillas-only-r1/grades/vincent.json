@@ -1,0 +1,69 @@
+{
+  "grader": "vincent",
+  "rubric_version": "2026-12-16-draft",
+  "graded_at": "2026-12-16T10:03:07+00:00",
+  "critical_failures": {},
+  "scores": {
+    "E1": {
+      "score": 4,
+      "reason": "",
+      "capability": "1"
+    },
+    "E2": {
+      "score": 3,
+      "reason": "",
+      "capability": "1"
+    },
+    "E3": {
+      "score": 4,
+      "reason": "",
+      "capability": "1"
+    },
+    "R1": {
+      "score": 2,
+      "reason": "OTM picks ....feature, not a bug -- Only Top 5+ vanilla ref displayed",
+      "capability": "2"
+    },
+    "R2": {
+      "score": 4,
+      "reason": "",
+      "capability": "2"
+    },
+    "X1": {
+      "score": 2,
+      "reason": "Does not explain why top picks are OTM vs target",
+      "capability": "3"
+    },
+    "X2": {
+      "score": 4,
+      "reason": "",
+      "capability": "3"
+    },
+    "X3": {
+      "score": 4,
+      "reason": "",
+      "capability": "3"
+    },
+    "A1": {
+      "score": 2,
+      "reason": "wing strike of butterfly not displayed \"The wing uses up the budget. Every structure is sized to the same 853,252 USD loss budget (on MacroTool's default 100m USD linear equivalent). The extra long put makes the butterfly cost more per unit, so you get less notional for the same risk:\n40\u0394/20\u0394 1x2: 349,049,595 USD notional.\n40\u0394/20\u0394 butterfly: 152,683,512 USD notional.\"",
+      "capability": "4"
+    },
+    "A2": {
+      "score": 4,
+      "reason": "",
+      "capability": "4"
+    },
+    "O1": {
+      "score": 4,
+      "reason": "",
+      "capability": "overall"
+    },
+    "O2": {
+      "score": 4,
+      "reason": "",
+      "capability": "overall"
+    }
+  },
+  "note": ""
+}

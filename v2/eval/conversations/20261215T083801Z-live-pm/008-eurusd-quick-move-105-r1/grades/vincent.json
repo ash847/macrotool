@@ -1,0 +1,64 @@
+{
+  "grader": "vincent",
+  "rubric_version": "2026-12-16-draft",
+  "graded_at": "2026-12-16T11:29:07+00:00",
+  "critical_failures": {},
+  "scores": {
+    "E2": {
+      "score": 4,
+      "reason": "",
+      "capability": "1"
+    },
+    "E3": {
+      "score": 4,
+      "reason": "",
+      "capability": "1"
+    },
+    "E4": {
+      "score": 4,
+      "reason": "",
+      "capability": "1"
+    },
+    "R1": {
+      "score": 2,
+      "reason": "Only 6 trades. Seems like there is only one candidate per category....You were right on both points.\n\n1. Why the 10% digital moved around. The first list showed only the best trade from each family. The 5% digital took the digital slot, so the 10% digital had nowhere to appear. The top 10 allowed two per family, so it came in at #3. The ranking didn't change; the first list was just filtered. I should have told you that at the start.",
+      "capability": "2"
+    },
+    "R2": {
+      "score": 4,
+      "reason": "",
+      "capability": "2"
+    },
+    "X1": {
+      "score": 1,
+      "reason": "Very unclear explanation of the rankings --- Vanillas against the digitals. In a separate comparison, the 15\u0394 vanilla came first, with the 5% digital close behind in second. Then came the 20\u0394 vanilla, the 10\u0394 vanilla and the 10% digital. The 15\u0394 vanilla is also much quieter to hold: it ranks 3rd of 5 for daily P&L swings, against 5th for the 5% digital. Unlike the digital, it keeps paying if spot goes past 1.05.\n\nTwo problems with MacroTool's output:\n\nIt labels the 20\u0394 put as its \"best-scoring single option\", yet the 15\u0394 beat it on MacroTool's own scoring. Its automatic list doesn't seem to check every strike, so its earlier top 10 left out better vanillas.\nIts overshoot question still lists the old top three: the 5% digital, the 20\u0394 vanilla and the 1x1 spread. It hasn't picked up the 15\u0394 vanilla.\n\nThe 15d vanilla is #1 at the end of the conversation but nowhere to be seen at the beginning",
+      "capability": "2"
+    },
+    "X2": {
+      "score": 4,
+      "reason": "",
+      "capability": "3"
+    },
+    "X3": {
+      "score": 1,
+      "reason": "Vanilla benchmarck called \"best scoring single option\".....\"It labels the 20\u0394 put as its \"best-scoring single option\"\"",
+      "capability": "3"
+    },
+    "A1": {
+      "score": 4,
+      "reason": "",
+      "capability": "4"
+    },
+    "O1": {
+      "score": 2,
+      "reason": "Too many inconsistencies in ranking display",
+      "capability": "2"
+    },
+    "O2": {
+      "score": 4,
+      "reason": "",
+      "capability": "overall"
+    }
+  },
+  "note": "Inconsistencies in the ranking with 15D vanilla becoming #1 engine rank at the end weven though it is nowehere to be seen at the beginning."
+}

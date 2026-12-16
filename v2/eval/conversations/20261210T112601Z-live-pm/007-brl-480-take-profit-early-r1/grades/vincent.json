@@ -1,0 +1,74 @@
+{
+  "grader": "vincent",
+  "rubric_version": "2026-12-16-draft",
+  "graded_at": "2026-12-16T09:06:16+00:00",
+  "critical_failures": {},
+  "scores": {
+    "E1": {
+      "score": 4,
+      "reason": "",
+      "capability": "1"
+    },
+    "E2": {
+      "score": 4,
+      "reason": "",
+      "capability": "1"
+    },
+    "E3": {
+      "score": 4,
+      "reason": "",
+      "capability": "1"
+    },
+    "E4": {
+      "score": 4,
+      "reason": "",
+      "capability": "1"
+    },
+    "R1": {
+      "score": 2,
+      "reason": "5% digi (4.59xx) is #1 Vs 4.80 target -  a feature not a bug. macro toll explains and eliminates it further down once PM has said large overshoot is unkilely but it makes a come back in another table further down - Another issue is that the initial short list excludes trades that should have been present , see 4.85 digi #4 later....",
+      "capability": "2"
+    },
+    "R2": {
+      "score": 4,
+      "reason": "",
+      "capability": "2"
+    },
+    "X1": {
+      "score": 4,
+      "reason": "",
+      "capability": "3"
+    },
+    "X2": {
+      "score": 2,
+      "reason": "Keeps on saying 4.59 digi does not pay between 4.90 and 4.7520...which is the range of targets I had been discussing but it comes accross weird as really the digi does not pay >4.59",
+      "capability": "3"
+    },
+    "X3": {
+      "score": 4,
+      "reason": "",
+      "capability": "3"
+    },
+    "A1": {
+      "score": 4,
+      "reason": "",
+      "capability": "4"
+    },
+    "A2": {
+      "score": 4,
+      "reason": "",
+      "capability": "4"
+    },
+    "O1": {
+      "score": 4,
+      "reason": "",
+      "capability": "overall"
+    },
+    "O2": {
+      "score": 4,
+      "reason": "",
+      "capability": "overall"
+    }
+  },
+  "note": "The back and forth is very well handled by the agent.  \"I am not a licensed advisor\" response to \"shall I trade a NDF\"? [ do we need this] ----Launches in a detailed explanation of what the engine does on overhoot & undershoot etc...and asks whether it should send a note to Ash when queried about the methodology.....No market state - Also check s/l calculations on NDF , seems to be based on fwd for both the target and the s/l . does the bot get it from macrotool (it says so) and is this teh way we meant to define the engine?"
+}

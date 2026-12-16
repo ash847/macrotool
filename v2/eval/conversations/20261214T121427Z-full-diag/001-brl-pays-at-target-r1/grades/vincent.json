@@ -1,0 +1,69 @@
+{
+  "grader": "vincent",
+  "rubric_version": "2026-12-16-draft",
+  "graded_at": "2026-12-16T11:13:18+00:00",
+  "critical_failures": {},
+  "scores": {
+    "E1": {
+      "score": 4,
+      "reason": "",
+      "capability": "1"
+    },
+    "E2": {
+      "score": 4,
+      "reason": "",
+      "capability": "1"
+    },
+    "E3": {
+      "score": 4,
+      "reason": "",
+      "capability": "1"
+    },
+    "E4": {
+      "score": 4,
+      "reason": "",
+      "capability": "1"
+    },
+    "R1": {
+      "score": 2,
+      "reason": "Different top 6 Vs my live conversation with the same view",
+      "capability": "2"
+    },
+    "R2": {
+      "score": 2,
+      "reason": "#2 Seagull: flagged for size. Its worst scenario loss is 133% of the loss budget; at equal risk it would rank #3.   NOT CLEAR",
+      "capability": "2"
+    },
+    "X1": {
+      "score": 4,
+      "reason": "",
+      "capability": "3"
+    },
+    "X2": {
+      "score": 4,
+      "reason": "",
+      "capability": "3"
+    },
+    "X3": {
+      "score": 4,
+      "reason": "",
+      "capability": "3"
+    },
+    "A1": {
+      "score": "n/a",
+      "reason": "",
+      "capability": "4"
+    },
+    "A2": {
+      "score": "n/a",
+      "reason": "",
+      "capability": "4"
+    },
+    "O2": {
+      "score": 2,
+      "reason": "What dragged it down: finishing at the target, falling short or not moving each cost only about 2%. In each case it loses its premium and nothing more. --> cost = ambiguous wording in that context",
+      "capability": "3"
+    }
+  },
+  "note": ""
+}

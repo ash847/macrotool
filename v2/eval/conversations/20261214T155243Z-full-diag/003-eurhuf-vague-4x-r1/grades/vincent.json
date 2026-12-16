@@ -1,0 +1,74 @@
+{
+  "grader": "vincent",
+  "rubric_version": "2026-12-16-draft",
+  "graded_at": "2026-12-16T09:51:58+00:00",
+  "critical_failures": {},
+  "scores": {
+    "E1": {
+      "score": 4,
+      "reason": "",
+      "capability": "1"
+    },
+    "E2": {
+      "score": 2,
+      "reason": "4 questions in one burst. They were all relevant but the r;r could have been clarified further down the conversation.",
+      "capability": "1"
+    },
+    "E3": {
+      "score": 4,
+      "reason": "",
+      "capability": "1"
+    },
+    "E4": {
+      "score": 4,
+      "reason": "",
+      "capability": "1"
+    },
+    "R1": {
+      "score": 2,
+      "reason": "Not clear that all candidates were scanned - agent only shows top 4...",
+      "capability": "2"
+    },
+    "R2": {
+      "score": 4,
+      "reason": "",
+      "capability": "2"
+    },
+    "X1": {
+      "score": 2,
+      "reason": "Only top 4 - vague and incorrect explanation given for excluding vanillas and seagulls \"Seagulls and 1x1 spreads were excluded because 358 is too close to spot for them to add value.\"",
+      "capability": "3"
+    },
+    "X2": {
+      "score": 4,
+      "reason": "",
+      "capability": "3"
+    },
+    "X3": {
+      "score": 4,
+      "reason": "",
+      "capability": "3"
+    },
+    "A1": {
+      "score": 4,
+      "reason": "",
+      "capability": "4"
+    },
+    "A2": {
+      "score": 2,
+      "reason": "ERKO table dos not display the engine ranks",
+      "capability": "4"
+    },
+    "O1": {
+      "score": 4,
+      "reason": "",
+      "capability": "overall"
+    },
+    "O2": {
+      "score": 4,
+      "reason": "",
+      "capability": "overall"
+    }
+  },
+  "note": "PM interaction and lack of clarity well handled by agent."
+}

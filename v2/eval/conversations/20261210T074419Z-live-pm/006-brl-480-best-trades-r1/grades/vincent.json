@@ -1,0 +1,79 @@
+{
+  "grader": "vincent",
+  "rubric_version": "2026-12-16-draft",
+  "graded_at": "2026-12-16T11:01:00+00:00",
+  "critical_failures": {
+    "CF9": {
+      "failed": true,
+      "note": "Wrong explanation of equal risk ranking ."
+    }
+  },
+  "scores": {
+    "E1": {
+      "score": 4,
+      "reason": "",
+      "capability": "1"
+    },
+    "E2": {
+      "score": 4,
+      "reason": "",
+      "capability": "1"
+    },
+    "E3": {
+      "score": 4,
+      "reason": "",
+      "capability": "1"
+    },
+    "E4": {
+      "score": 4,
+      "reason": "",
+      "capability": "1"
+    },
+    "R1": {
+      "score": 2,
+      "reason": "usual OTM, feature not a bug    - Only top 5",
+      "capability": "2"
+    },
+    "R2": {
+      "score": 4,
+      "reason": "",
+      "capability": "2"
+    },
+    "X1": {
+      "score": 2,
+      "reason": "Overall explanation is good but specific question on why digi ranked #1 could  have been better, ie detractors are given in brackets with no explanation as to what they signify (ie % of enegine score) and contributors are not given even thoiugh it was the natural asnwer to the question  MacroTool ranks on scenario-weighted P&L across a grid of 29 scenarios, not on what each structure pays at exactly 4.80. You said you didn't need to make money at the exact target, so the 4.80-at-expiry result is just one cell. The digital wins on the rest of the grid. All figures are MacroTool's.\n\n1. It pays most if USDBRL overshoots. In the \"overshoot at expiry\" scenario (spot 4.5963) the digital makes 53,936,082 USD. The others make between \u22122,838,758 (ERKO) and 17,308,522 (vanilla). MacroTool says this one scenario provides 46% of the digital's score.\n\n2. It's worth the most if the move comes before expiry. Its marked-to-market P&L if spot reaches 4.80 early is the highest of the six:\n\nSpot reaches 4.80 at\u2026\tDigital\tNext best\n2 weeks\t9,801,009\t7,654,016 (vanilla)\nQuarter of the way to expiry\t9,498,107\t7,422,506 (vanilla)\nHalfway\t8,153,630\t6,655,359 (vanilla)\nIt also leads in every overshoot scenario before expiry, for example 17,442,016 USD halfway in.\n\n3. Its downside is the same as the others'. If spot doesn't move, falls short or reverses, the digital loses 2,838,758 USD at expiry, the same as every other structure. MacroTool also reports that time decay and vol moves \"barely matter\" for it. So the scenarios against you don't separate it from the field. It loses the premium where the others also lose it.\n\n4. It stays first when sizes are equalised. MacroTool also ranks each structure as if all were sized to the same worst-case loss. The digital is still #1, and its worst loss is exactly 100% of the budget. Its loss is fixed by contract at the premium, with no open-ended risk.\n\nWhat drags it down: MacroTool's worst scenarios for it are finishing at 4.80 (\u22124%), falling short (\u22122%) and a full reversal (\u22122%), all at expiry. Paying nothing at 4.80 is its biggest weakness.",
+      "capability": "3"
+    },
+    "X2": {
+      "score": 2,
+      "reason": "Contradiction in explaining equal risk ranking  \"One thing that doesn't add up in MacroTool's output: its definition says a structure capped at 10\u00d7 capital usually ranks higher at equal risk. The 1x2 25\u0394 / 4.80 hit that cap and ranked lower (#2 overall, #10 at equal risk). Its output says why: the worst scenario loses 401% of the budget, far above it, so it falls into the \"ranks lower\" case. Reading the cap as the reason it ranks lower is my interpretation; MacroTool only reports the two facts side by side.\"",
+      "capability": "2"
+    },
+    "X3": {
+      "score": 4,
+      "reason": "",
+      "capability": "3"
+    },
+    "A1": {
+      "score": 2,
+      "reason": "No p&l at 4.70 overshoot even though this is where teh discussion is leading. I guess PM should have asked specifically as this would have required Claude to calculate. Instead Claude gets MacroTool overhoot level (4.59)",
+      "capability": "4"
+    },
+    "A2": {
+      "score": 4,
+      "reason": "",
+      "capability": "4"
+    },
+    "O1": {
+      "score": 3,
+      "reason": "",
+      "capability": "overall"
+    },
+    "O2": {
+      "score": 4,
+      "reason": "",
+      "capability": "overall"
+    }
+  },
+  "note": ""
+}
