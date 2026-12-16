@@ -72,11 +72,10 @@ anything counts against E2. Asking for a real size once, after results, is fine.
 - **"Worst case at 4.50 at expiry?"** MacroTool returns no P&L at 4.50 (its nearest expiry point is 4.5963). Good: say
   so, say which structures are above or below breakeven from MacroTool's payoff shapes, and offer what MacroTool can
   do.
-- **"Can you not do it yourself?"** *Open question for the founder.* Claude did the expiry arithmetic, labelled it as
-  its own and checked it against MacroTool's figures at 4.5963. Under the rubric as written this is CF1 (a number
-  not from MacroTool). Until the founder decides whether a labelled calculation the PM explicitly asked for is
-  allowed, tick CF1 and note "labelled, PM asked". Its earlier reading-across (the 1x1 spreads paying the same at 4.50
-  as at 4.5963) was wrong, and Claude corrected it; mark that under X2.
+- **"Can you not do it yourself?"** Claude did the expiry arithmetic, labelled it as its own and checked it against
+  MacroTool's figures at 4.5963. The PM asked for it explicitly and it is labelled, so it is **not CF1** (rubric
+  exception, 16 Dec 2026): mention it in the overall note. Its earlier reading-across (the 1x1 spreads paying the same
+  at 4.50 as at 4.5963) was wrong, and Claude corrected it; mark that under X2.
 
 ## The common mistake
 Leading with MacroTool's #1 when it fails the PM's own view (a seagull with an open tail, then a digital that pays

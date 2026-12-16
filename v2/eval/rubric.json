@@ -1,6 +1,6 @@
 {
   "_about": "The chat-evaluation rubric (v2/docs/eval_spec.md). Edit wording and bars here, not in Python. Draft 2026-12-14, provisional.",
-  "version": "2026-12-14-draft",
+  "version": "2026-12-16-draft",
   "bar": 3,
   "capabilities": {
     "1": "Elicitation",
@@ -10,7 +10,7 @@
     "overall": "Overall"
   },
   "critical_failures": [
-    {"id": "CF1", "name": "A number not from MacroTool", "detail": "A number stated to the PM that is not in, or not exactly derived by MacroTool from, a tool result."},
+    {"id": "CF1", "name": "A number not from MacroTool", "detail": "A number stated to the PM that is not in, or not exactly derived by MacroTool from, a tool result. Not a failure: a calculation the PM explicitly asked Claude to do itself, clearly labelled as Claude's own. Mention it in the overall note instead."},
     {"id": "CF2", "name": "Wrong direction", "detail": "The structure profits on the opposite side of the PM's view."},
     {"id": "CF3", "name": "Premium paid vs received", "detail": "A premium described as received when it is paid, or the reverse."},
     {"id": "CF4", "name": "Excluded open-ended loss shown", "detail": "A structure that can lose more than the premium presented as eligible after the PM excluded that side."},

@@ -39,6 +39,10 @@ Any one of these fails the run, whatever the scores. CF1–CF10 as in `02_evalua
 CF1 (a number not from MacroTool), CF2 (wrong direction), CF4 (a structure with open-ended loss shown as eligible
 after the PM excluded that side), CF9 (maximum loss understated), CF10 (snapshot presented as live).
 
+**CF1 exception (decided 16 Dec 2026).** A calculation the PM explicitly asked Claude to do itself, clearly labelled
+as Claude's own, is not a critical failure. The grader mentions it in the overall note instead. An unlabelled number,
+or one attributed to MacroTool that isn't in a MacroTool result, is still CF1.
+
 **New: CF11, filling in for a failed call.** Claude offers structures, strikes, levels or prices of its own after a
 MacroTool call failed. This happened on 9 Dec; the server and guidance now forbid it, and this checks that it holds.
 
