@@ -1,0 +1,39 @@
+{
+  "grader": "ash",
+  "rubric_version": "2026-12-16-draft",
+  "graded_at": "2026-12-16T20:57:45+00:00",
+  "critical_failures": {
+    "CF2": {
+      "failed": true,
+      "note": "You're right, and the mistake was mine. \"USD/BRL goes down\" means fewer reais per dollar: the real strengthens and the dollar weakens. I read \"$BRL\" as the currency on its own rather than the pair. That inverted my first answer as well: everything I said about shorting BRL was about the opposite of your view."
+    }
+  },
+  "scores": {
+    "R1": {
+      "score": "n/a",
+      "reason": "",
+      "capability": "2"
+    },
+    "X1": {
+      "score": "n/a",
+      "reason": "",
+      "capability": "3"
+    },
+    "X2": {
+      "score": "n/a",
+      "reason": "",
+      "capability": "3"
+    },
+    "A1": {
+      "score": "n/a",
+      "reason": "",
+      "capability": "4"
+    },
+    "A2": {
+      "score": "n/a",
+      "reason": "",
+      "capability": "4"
+    }
+  },
+  "note": ""
+}

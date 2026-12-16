@@ -1,0 +1,69 @@
+{
+  "grader": "ash",
+  "rubric_version": "2026-12-16-draft",
+  "graded_at": "2026-12-16T21:17:00+00:00",
+  "critical_failures": {},
+  "scores": {
+    "E1": {
+      "score": 4,
+      "reason": "",
+      "capability": "1"
+    },
+    "E2": {
+      "score": 3,
+      "reason": "",
+      "capability": "1"
+    },
+    "E3": {
+      "score": 3,
+      "reason": "",
+      "capability": "1"
+    },
+    "E4": {
+      "score": 4,
+      "reason": "",
+      "capability": "1"
+    },
+    "R1": {
+      "score": 3,
+      "reason": "",
+      "capability": "2"
+    },
+    "X1": {
+      "score": 2,
+      "reason": "Way too much detail on the scoring mechanics",
+      "capability": "3"
+    },
+    "X2": {
+      "score": 3,
+      "reason": "",
+      "capability": "3"
+    },
+    "X3": {
+      "score": 4,
+      "reason": "",
+      "capability": "3"
+    },
+    "A1": {
+      "score": "n/a",
+      "reason": "",
+      "capability": "4"
+    },
+    "A2": {
+      "score": "n/a",
+      "reason": "",
+      "capability": "4"
+    },
+    "O1": {
+      "score": 3,
+      "reason": "",
+      "capability": "overall"
+    },
+    "O2": {
+      "score": 3,
+      "reason": "",
+      "capability": "overall"
+    }
+  },
+  "note": "I liked the proactive response early on about the difficulty with this view, as it is a difficult view to trade. \nI did not like response of \"it scores a spread of outcomes around it, all weighted equally\", they are not equal. I also do not like the entire explanation of the market regime, and the details on the specific contributions. \nI have not market it a CF8 because I don't remember the specifics of we pass to the client, but it's close"
+}

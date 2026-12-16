@@ -1,0 +1,74 @@
+{
+  "grader": "ash",
+  "rubric_version": "2026-12-16-draft",
+  "graded_at": "2026-12-16T21:28:21+00:00",
+  "critical_failures": {},
+  "scores": {
+    "E1": {
+      "score": 3,
+      "reason": "",
+      "capability": "1"
+    },
+    "E2": {
+      "score": 3,
+      "reason": "",
+      "capability": "1"
+    },
+    "E3": {
+      "score": 3,
+      "reason": "",
+      "capability": "1"
+    },
+    "E4": {
+      "score": 3,
+      "reason": "",
+      "capability": "1"
+    },
+    "R1": {
+      "score": 3,
+      "reason": "",
+      "capability": "2"
+    },
+    "R2": {
+      "score": "n/a",
+      "reason": "",
+      "capability": "2"
+    },
+    "X1": {
+      "score": 3,
+      "reason": "",
+      "capability": "3"
+    },
+    "X2": {
+      "score": 3,
+      "reason": "",
+      "capability": "3"
+    },
+    "X3": {
+      "score": 3,
+      "reason": "",
+      "capability": "3"
+    },
+    "A1": {
+      "score": "n/a",
+      "reason": "",
+      "capability": "4"
+    },
+    "A2": {
+      "score": "n/a",
+      "reason": "",
+      "capability": "4"
+    },
+    "O1": {
+      "score": 3,
+      "reason": "",
+      "capability": "overall"
+    },
+    "O2": {
+      "score": 3,
+      "reason": "",
+      "capability": "overall"
+    }
+  },
+  "note": "Precise and direct, handles the pricing on the fly. Little harder to tell because the chat is quite short and doesn't challenge some of the later outputs, esp the numbers/decisions"
+}

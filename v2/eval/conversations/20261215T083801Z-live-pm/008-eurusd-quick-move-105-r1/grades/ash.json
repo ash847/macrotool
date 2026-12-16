@@ -1,0 +1,74 @@
+{
+  "grader": "ash",
+  "rubric_version": "2026-12-16-draft",
+  "graded_at": "2026-12-16T21:04:11+00:00",
+  "critical_failures": {},
+  "scores": {
+    "E1": {
+      "score": 3,
+      "reason": "",
+      "capability": "1"
+    },
+    "E2": {
+      "score": 3,
+      "reason": "",
+      "capability": "1"
+    },
+    "E3": {
+      "score": 3,
+      "reason": "",
+      "capability": "1"
+    },
+    "E4": {
+      "score": 3,
+      "reason": "",
+      "capability": "1"
+    },
+    "R1": {
+      "score": 2,
+      "reason": "Need better communication on the top picks and the choices there. this PM response is revealing, and totally legit : \"Ok I don't understand why 10% digital is #3 in Top 10 and nowehre to be seen in Top 5 and I also believe that there are vanilla trades that would perform better than ERKO or spreads on my view\"",
+      "capability": "2"
+    },
+    "R2": {
+      "score": 3,
+      "reason": "",
+      "capability": "2"
+    },
+    "X1": {
+      "score": 3,
+      "reason": "",
+      "capability": "3"
+    },
+    "X2": {
+      "score": 3,
+      "reason": "",
+      "capability": "3"
+    },
+    "X3": {
+      "score": 3,
+      "reason": "",
+      "capability": "3"
+    },
+    "A1": {
+      "score": 3,
+      "reason": "",
+      "capability": "4"
+    },
+    "A2": {
+      "score": 3,
+      "reason": "",
+      "capability": "4"
+    },
+    "O1": {
+      "score": 3,
+      "reason": "",
+      "capability": "overall"
+    },
+    "O2": {
+      "score": 3,
+      "reason": "",
+      "capability": "overall"
+    }
+  },
+  "note": "This was not bad on the technical side, but not as good on the presentation - need to get the table style responses in the first go so the info is what the PM wants. \nThe sizing response needs work, but is a good starting point"
+}
