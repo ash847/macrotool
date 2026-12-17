@@ -6,6 +6,7 @@ from __future__ import annotations
 
 from datetime import date
 
+import numpy as np
 import pytest
 
 from v2.contracts.common import ContextRef
@@ -79,14 +80,55 @@ def test_a_carry_trade_needs_the_pair(market):
 # --- 010: "clean payoff if we overshoot" -------------------------------------------------------------------------
 
 
-def test_no_knockouts_drops_the_erko_and_keeps_capped_payoffs(market):
+GIVE_BACK = {"1x2_spread", "1x1.5_spread", "1x2x1_spread", "erko"}
+
+
+@pytest.mark.parametrize("level", [5.60, 4.80])        # both directions: the currency check differs by side
+def test_keeping_gains_drops_everything_that_gives_back_and_keeps_capped_payoffs(market, level):
+    """Founder, 2026-12-17: 'if he thinks it might overshoot and doesn't want to lose his P&L, it's not only KO,
+    it's also 1x2, butterfly etc.'"""
     svc = _svc(market)
-    plain = _compare(svc, "USDBRL", 5.60)
-    assert any(c.structure.family == "erko" for c in plain.candidates)
-    no_ko = _compare(svc, "USDBRL", 5.60, no_knockout=True)
-    families = {c.structure.family for c in no_ko.candidates}
-    assert "erko" not in families and {"european_digital", "1x2x1_spread"} <= families
-    assert any(e.family == "erko" and e.reason_code == "pm_no_knockout" for e in no_ko.exclusions)
+    plain = _compare(svc, "USDBRL", level, n=8)
+    assert GIVE_BACK & {c.structure.family for c in plain.candidates}
+    keep = _compare(svc, "USDBRL", level, n=8, keep_gains_past_target=True)
+    families = {c.structure.family for c in keep.candidates}
+    assert not GIVE_BACK & families
+    assert "vanilla" in families and families & {"1x1_spread", "seagull", "european_digital"}
+    dropped = {e.family for e in keep.exclusions if e.reason_code == "pm_keep_gains"}
+    assert GIVE_BACK & {c.structure.family for c in plain.candidates} <= dropped
+
+
+def test_a_pm_structure_that_gives_back_is_flagged_not_hidden(market):
+    from v2.contracts.structures import StructureSpec
+    from v2.contracts.tools import PriceStructureRequest
+    svc = _svc(market)
+    r = svc.prepare_analysis(PrepareAnalysisRequest(
+        view_change=ViewUpdate(pair="USDBRL", expiry=FEB, target=TargetLevel(level=5.60)),
+        objectives=ObjectivesUpdate(keep_gains_past_target=True)), ME)
+    priced = svc.price_structure(PriceStructureRequest(
+        context=ContextRef(context_id=r.context_id, version=r.context_version),
+        structure=StructureSpec(grammar="25d vs 15d 1x2")), ME)
+    assert any(n.code == "CONFLICTS_WITH_KEEP_GAINS_PREFERENCE" for n in priced.notices)
+
+
+@pytest.mark.parametrize("name, legs, ok", [
+    ("vanilla call", [(1, 5.5)], True),
+    ("call spread: flat, worth slightly fewer USD as spot rises", [(1, 5.5), (-1, 5.9)], True),
+    ("1x2 call", [(1, 5.5), (-2, 5.9)], False),
+    ("1x1.5 call", [(1, 5.5), (-1.5, 5.9)], False),
+    ("1x2x1 butterfly", [(1, 5.5), (-2, 5.9), (1, 6.3)], False),
+])
+def test_the_giveback_check(name, legs, ok):
+    from v2.engine.facade import keeps_gains_beyond
+
+    def payoff(s):
+        return sum(r * np.maximum(s - k, 0.0) for r, k in legs) / s
+    assert keeps_gains_beyond(payoff, 5.6, 0.08, True) is ok, name
+
+
+def test_a_base_digital_put_keeps_its_gains():
+    from v2.engine.facade import keeps_gains_beyond
+    assert keeps_gains_beyond(lambda s: (s < 5.0).astype(float), 4.8, 0.08, False)
 
 
 def test_resetting_overshoot_withdraws_the_pay_at_target_default(market):
@@ -103,10 +145,10 @@ def test_resetting_overshoot_withdraws_the_pay_at_target_default(market):
     assert any(n.code == "FIELD_RESET" for n in again.notices)
 
 
-def test_the_overshoot_question_offers_no_knockouts(market):
+def test_the_overshoot_question_offers_keeping_gains(market):
     from v2.private.elicitation import load_rules
     rule = next(r for r in load_rules()["rules"] if r["issue"] == "overshoot")
-    assert {"target_aggressive", "participate_beyond", "no_knockout"} == {o["option_id"] for o in rule["options"]}
+    assert {"target_aggressive", "participate_beyond", "keep_gains"} == {o["option_id"] for o in rule["options"]}
 
 
 def test_preferences_that_leave_few_types_fill_the_list_and_say_why(market):

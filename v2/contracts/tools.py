@@ -101,7 +101,7 @@ class _AnalysisResult(ResultEnvelope):
 
 
 ResettableField = Literal[
-    "objectives.participate_beyond_target", "objectives.pay_at_target", "objectives.no_knockout",
+    "objectives.participate_beyond_target", "objectives.pay_at_target", "objectives.keep_gains_past_target",
     "objectives.tail_constraint", "objectives.structure_constraint",
 ]
 
@@ -264,7 +264,7 @@ class ScenarioLens(Frozen):
 ExclusionCode = Literal[
     "pm_tail_constraint",
     "pm_overshoot_participation",
-    "pm_no_knockout",
+    "pm_keep_gains",
     "pm_target_precision",
     "pm_structure_constraint",
     "target_required",

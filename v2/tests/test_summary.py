@@ -75,6 +75,7 @@ def test_a_deliverable_pair_says_nothing_about_ndfs(svc):
     assert text.startswith("EURUSD higher (EUR stronger, USD weaker) to 1.25") and "NDF" not in text
 
 
-def test_no_knockouts_is_a_restriction(svc):
+def test_keeping_gains_is_a_restriction(svc):
     from v2.contracts.context import ObjectivesUpdate
-    assert "no knock-outs" in _summary(svc, "USDBRL", 5.6, objectives=ObjectivesUpdate(no_knockout=True))
+    text = _summary(svc, "USDBRL", 5.6, objectives=ObjectivesUpdate(keep_gains_past_target=True))
+    assert "mustn't give back gains if spot runs past the target" in text

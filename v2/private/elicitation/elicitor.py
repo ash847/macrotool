@@ -148,7 +148,7 @@ class Elicitor:
     def __init__(self, facade, *, rules: dict | None = None, selector: Selector | None = None,
                  engine_call_limit: int = 9, derive=None):
         """``engine_call_limit``: one engine run per answer option tested; 9 = every live question (tail 4, overshoot
-        3, target precision 2; the third overshoot option, 'no knock-outs', added 2026-12-17). ``derive(inputs, update)``: the service's own consequences of an answer (e.g. "the target is
+        3, target precision 2; the third overshoot option, 'keep what I've made', added 2026-12-17). ``derive(inputs, update)``: the service's own consequences of an answer (e.g. "the target is
         aggressive enough" also turns on paying at the target), so a tested answer is the answer as applied."""
         self.facade = facade
         self.derive = derive or (lambda inputs, update: inputs)

@@ -812,7 +812,7 @@ def _summary(trade: ResolvedTrade) -> str:
     limits += [tails[obj.tail_constraint]] if obj.tail_constraint in tails else []
     limits += ["must keep paying if spot runs past the target"] if obj.participate_beyond_target else []
     limits += ["must make money at the target itself"] if obj.pay_at_target else []
-    limits += ["no knock-outs"] if obj.no_knockout else []
+    limits += ["mustn't give back gains if spot runs past the target"] if obj.keep_gains_past_target else []
     sizing = ("fractional Kelly on your stated distribution" if trade.sizing_spec is not None
               else f"a fixed loss budget set for {trade.target_rr:.3g}-to-1 reward to risk"
               + {"default": " (the default; ask for a different ratio to change it)", "stated": " (your ratio)",

@@ -157,11 +157,12 @@ _TAIL_CONSTRAINT = (
 _PARTICIPATE = (
     "True = the PM expects spot may run well past the target and wants to participate: only structures whose expiry "
     "payoff keeps rising past the target are recommended (plain options). PM words: 'keep making money past the "
-    "target', 'no caps'. Not structure_constraint 'Avoid capped structures'. 'No knock-outs' is no_knockout; a loose "
-    "'clean payoff if it overshoots' is ambiguous: ask. False = the move stops at the target; to withdraw, use reset.")
-_NO_KNOCKOUT = (
-    "True = drop structures whose payoff switches off past a level (the ERKO). Capped payoffs (spreads, digitals, "
-    "butterflies) stay. PM words: 'no knock-outs', 'no barriers', 'no payoff that disappears'.")
+    "target', 'no caps'. Not structure_constraint 'Avoid capped structures'. 'Don't give back gains' is "
+    "keep_gains_past_target; a loose 'it could overshoot' is ambiguous: ask. False = the move stops at the target; "
+    "to withdraw, use reset.")
+_KEEP_GAINS = (
+    "True = drop structures whose payoff falls back if spot runs past the target (1x2, 1x1.5, butterfly, ERKO). "
+    "Payoffs that cap flat stay. PM words: 'don't give back what I've made', 'no knock-outs', 'capped is fine'.")
 _PAY_AT_TARGET = (
     "True = the PM needs to make money if spot finishes exactly at the target: only structures with a positive net "
     "P&L at the target at expiry (premium included) are recommended. PM words: 'it has to pay at the target', "
@@ -176,7 +177,7 @@ class Objectives(Frozen):
     tail_constraint: TailConstraint = Field(default="none", description=_TAIL_CONSTRAINT)
     participate_beyond_target: bool = Field(default=False, description=_PARTICIPATE)
     pay_at_target: bool = Field(default=False, description=_PAY_AT_TARGET)
-    no_knockout: bool = Field(default=False, description=_NO_KNOCKOUT)
+    keep_gains_past_target: bool = Field(default=False, description=_KEEP_GAINS)
 
 
 class StatedDistribution(Frozen):
@@ -304,7 +305,7 @@ class ObjectivesUpdate(Frozen):
     tail_constraint: TailConstraint | None = Field(default=None, description=_TAIL_CONSTRAINT)
     participate_beyond_target: bool | None = Field(default=None, description=_PARTICIPATE)
     pay_at_target: bool | None = Field(default=None, description=_PAY_AT_TARGET)
-    no_knockout: bool | None = Field(default=None, description=_NO_KNOCKOUT)
+    keep_gains_past_target: bool | None = Field(default=None, description=_KEEP_GAINS)
 
 
 class RiskUpdate(Frozen):

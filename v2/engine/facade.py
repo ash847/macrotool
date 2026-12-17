@@ -145,7 +145,7 @@ def _pct(x: float | None) -> float | None:
 # inside ``shared_pricing()`` the expensive part (pricing + scenario scoring) runs once and each run only
 # re-applies its filters. Scoped per call (a ContextVar), so concurrent requests never share entries.
 _PRICING_CACHE: ContextVar[dict | None] = ContextVar("_PRICING_CACHE", default=None)
-_FILTER_ONLY_FIELDS = ("tail_constraint", "participate_beyond_target", "pay_at_target", "no_knockout")
+_FILTER_ONLY_FIELDS = ("tail_constraint", "participate_beyond_target", "pay_at_target", "keep_gains_past_target")
 
 
 @contextmanager
@@ -495,10 +495,10 @@ class EngineFacade:
             notices.append(Notice(code="CONFLICTS_WITH_OVERSHOOT_PREFERENCE", severity="warning",
                                   message=f"{label}: {part_reason}. Priced for inspection; the engine would not "
                                           "recommend it."))
-        ko_reason = knockout_exclusion_reason(trade, read.request.family)
-        if ko_reason:
-            notices.append(Notice(code="CONFLICTS_WITH_KNOCKOUT_PREFERENCE", severity="warning",
-                                  message=f"{label}: {ko_reason}. Priced for inspection; the engine would not "
+        keep_reason = giveback_exclusion_reason(trade, read.request.family, variant)
+        if keep_reason:
+            notices.append(Notice(code="CONFLICTS_WITH_KEEP_GAINS_PREFERENCE", severity="warning",
+                                  message=f"{label}: {keep_reason}. Priced for inspection; the engine would not "
                                           "recommend it."))
         target_reason = target_precision_exclusion_reason(trade, read.request.family, variant)
         if target_reason:
@@ -784,9 +784,9 @@ class EngineFacade:
                 if reason:
                     why = why or ("pm_structure_constraint", reason)
                     continue
-                reason = knockout_exclusion_reason(trade, family)
+                reason = giveback_exclusion_reason(trade, family, variant)
                 if reason:
-                    why = why or ("pm_no_knockout", reason)
+                    why = why or ("pm_keep_gains", reason)
                     continue
                 assign_variant_tails(family, variant, trade.is_call)
                 reason = tail_exclusion_reason(variant, tails, trade.direction)
@@ -1094,15 +1094,56 @@ def target_precision_exclusion_reason(trade: ResolvedTrade, family: str, variant
 KNOCKOUT_FAMILIES = frozenset({"european_rko", "rko", "european_digital_rko"})
 
 
-def knockout_exclusion_reason(trade: ResolvedTrade, family: str) -> str | None:
-    """Why a family fails the PM's 'no knock-outs' preference (None = keeps it, or the preference is off)."""
-    if not trade.inputs.objectives.no_knockout or family not in KNOCKOUT_FAMILIES:
+GIVEBACK_STEPS = 120   # fine enough to catch a butterfly's fall between its short strike and its wing
+
+
+def keeps_gains_beyond(payoff, target: float, sigma_sqrt_t: float, is_call: bool) -> bool:
+    """True when the expiry payoff (per notional) never falls from the target outward, in the view's direction,
+    out to PARTICIPATION_REACH_SIGMA past it. Flat is fine: a capped spread or a digital keeps what it made.
+
+    Judged in the currency the payoff is paid in: a capped call spread pays a fixed quote amount, worth slightly
+    fewer base units as spot rises, and a base digital is worth fewer quote units as spot falls. Neither gives
+    anything back, so a payoff that holds in either currency keeps its gains. A 1x2, 1x1.5 or butterfly falls in
+    both (founder, 2026-12-17)."""
+    import numpy as np
+
+    sign = 1.0 if is_call else -1.0
+    spots = target * np.exp(sign * np.linspace(0.0, PARTICIPATION_REACH_SIGMA, GIVEBACK_STEPS + 1) * sigma_sqrt_t)
+    base = np.asarray(payoff(spots), dtype=float)
+    eps = 1e-9
+
+    def holds(values) -> bool:
+        return bool((np.diff(values) >= -eps).all())
+
+    return holds(base) or holds(base * spots)
+
+
+def giveback_exclusion_reason(trade: ResolvedTrade, family: str, variant) -> str | None:
+    """Why a construction fails the PM's 'don't give back what I've made' preference (None = keeps it, or the
+    preference is off). A knock-out fails whatever the barrier: past it, everything made is gone. Other payoffs
+    are tested by shape, so a new family needs no list. A payoff the bridge can't build is kept, not guessed at."""
+    obj = trade.inputs.objectives
+    if not obj.keep_gains_past_target or trade.setup.target is None:
         return None
-    return "its payoff switches off if spot goes past its barrier"
+    side = "rises" if trade.is_call else "falls"
+    if family in KNOCKOUT_FAMILIES:
+        return f"it knocks out if spot {side} past its barrier, giving back what it had made"
+    from analytics.payoffs import base_ccy_payoff_for_trade_rec
+
+    ms = trade.setup.market_state
+    try:
+        payoff = base_ccy_payoff_for_trade_rec(
+            family, strikes=list(variant.strikes), barrier=variant.barrier, is_call=trade.is_call,
+            entry_spot=ms.spot, wing_ratio=getattr(variant, "wing_ratio", None),
+            resolved_contract=getattr(variant, "resolved_contract", None))
+        ok = keeps_gains_beyond(payoff, trade.setup.target, ms.vol * ms.T ** 0.5, trade.is_call)
+    except Exception:  # noqa: BLE001 — an unbuildable payoff is not evidence against the structure
+        return None
+    return None if ok else f"its payoff falls back if spot {side} well past your target"
 
 
 _PREF_CODES = {"pm_tail_constraint": "tail", "pm_overshoot_participation": "keep paying past the target",
-               "pm_no_knockout": "no knock-outs",
+               "pm_keep_gains": "don't give back gains past the target",
                "pm_target_precision": "make money at the target", "pm_structure_constraint": "structure type"}
 
 
@@ -1148,8 +1189,8 @@ def _active_preferences(trade: ResolvedTrade) -> str:
         out.append("keep paying past the target")
     if obj.pay_at_target:
         out.append("make money at the target")
-    if obj.no_knockout:
-        out.append("no knock-outs")
+    if obj.keep_gains_past_target:
+        out.append("don't give back gains past the target")
     if obj.structure_constraint and obj.structure_constraint != "No restriction":
         out.append(obj.structure_constraint.lower())
     return "; ".join(out)

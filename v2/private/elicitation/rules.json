@@ -59,9 +59,9 @@
       "options": [
         {"option_id": "target_aggressive", "label": "I think the target is sufficiently aggressive", "update": {"objectives": {"participate_beyond_target": false}}},
         {"option_id": "participate_beyond", "label": "Spot can easily carry on and I want to participate", "update": {"objectives": {"participate_beyond_target": true}}},
-        {"option_id": "no_knockout", "label": "It may carry on; a capped payoff is fine, but nothing that switches off past a level", "update": {"objectives": {"no_knockout": true}}}
+        {"option_id": "keep_gains", "label": "It may carry on; a capped payoff is fine, but I don't want to give back what I've made", "update": {"objectives": {"keep_gains_past_target": true}}}
       ],
-      "_no_knockout": "Third option added 2026-12-17 (founder, from case 010: 'clean payoff if we overshoot' meant no knock-outs, not uncapped). Drops the ERKO only; capped payoffs stay.",
+      "_keep_gains": "Third option added 2026-12-17 (founder, from case 010: 'clean payoff if we overshoot' meant not uncapped). Founder, same day: a PM who thinks it may overshoot and doesn't want to lose P&L rules out every structure that gives back past the target, not only knock-outs: drops 1x2, 1x1.5, butterfly and ERKO; capped spreads, seagulls and digitals stay.",
       "materiality": "top_3_changes",
       "decision_consequence": "This answer will change the structures that will pay out if spot overshoots, so it depends on the size of the move and the rec list."
     },
