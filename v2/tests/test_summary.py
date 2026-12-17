@@ -31,7 +31,8 @@ def _summary(svc, pair, level, objectives=None, risk=None):
 
 def test_plain_trade_says_no_restrictions_and_labels_defaults(svc):
     text = _summary(svc, "USDBRL", 5.6)
-    assert text.startswith("USDBRL higher to 5.60 by 19 Feb 2027")
+    assert text.startswith("USDBRL higher (USD stronger, BRL weaker) to 5.60 by 19 Feb 2027")
+    assert "USDBRL is non-deliverable: its NDF is the outright forward." in text
     assert "No restrictions." in text and "the default" in text
     for gone in ("Objective", "management", "structures:", "no tail restriction"):
         assert gone not in text
@@ -67,3 +68,13 @@ def test_ratio_spread_reads_like_a_desk_label_and_its_open_tail_is_unbounded(svc
     assert e.higher_spot_tail and e.max_loss is None and e.max_loss_basis == "unbounded"
     g = svc.price_structure(PriceStructureRequest(context=ref, structure=StructureSpec(grammar="1x3 25d/10d")), ME)
     assert "1x3.0" not in g.evidence.label and g.evidence.max_loss_basis == "unbounded"
+
+
+def test_a_deliverable_pair_says_nothing_about_ndfs(svc):
+    text = _summary(svc, "EURUSD", 1.25)
+    assert text.startswith("EURUSD higher (EUR stronger, USD weaker) to 1.25") and "NDF" not in text
+
+
+def test_no_knockouts_is_a_restriction(svc):
+    from v2.contracts.context import ObjectivesUpdate
+    assert "no knock-outs" in _summary(svc, "USDBRL", 5.6, objectives=ObjectivesUpdate(no_knockout=True))

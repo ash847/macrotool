@@ -235,7 +235,7 @@ def test_shared_pricing_gives_the_same_picks_as_separate_runs(market, monkeypatc
     separate = Elicitor(facade).run(inputs, {}, facade.resolve(inputs), set())
     assert [c.picks for c in shared.considered] == [c.picks for c in separate.considered]
     assert any(c.picks for c in shared.considered)
-    assert shared.engine_calls == separate.engine_calls == 8
+    assert shared.engine_calls == separate.engine_calls == 9
 
 
 def test_rules_selector_orders_by_priority_and_caps():

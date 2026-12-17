@@ -100,7 +100,12 @@ def _close(a, b, rel=1e-9):
 
 
 @pytest.mark.parametrize("pair,expiry,level", VIEWS)
-def test_engine_alternatives_match_the_agent_pack(market, bundle, pair, expiry, level):
+def test_engine_alternatives_match_the_agent_pack(market, bundle, pair, expiry, level, monkeypatch):
+    # V2 ranks every vanilla strike (2026-12-17); the agent ranks the app's curated menu. Compare like for like.
+    from analytics.structure_pricer import _load_variants
+    from v2.engine import facade as facade_mod
+    monkeypatch.setattr(facade_mod, "vanilla_ladder", lambda: [
+        {k: x for k, x in e.items() if k != "ranked"} for e in _load_variants()["vanilla"] if e.get("ranked", True)])
     facade = EngineFacade(market, bundle, today=market.ref.as_of)
     inputs = _inputs(pair, expiry, level)
     trade = facade.resolve(inputs)
@@ -122,8 +127,8 @@ def test_engine_alternatives_match_the_agent_pack(market, bundle, pair, expiry, 
     for c in candidates:
         rec = agent[engine_family(c.structure.family)]
         v = rec.variant
-        from v2.engine.explain import family_name
-        assert c.structure.label == f"{family_name(rec.structure_id)} {v.variant_label}"
+        from v2.engine.facade import engine_label, tidy_label
+        assert c.structure.label == tidy_label(engine_label(rec.structure_id, v, pair))
         _same_strikes(c.structure, v)
         assert _close(c.structure.premium_pct, v.net_premium_pct * 100)
         assert _close(c.structure.notional.amount, v.structure_notional)

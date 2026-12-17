@@ -37,7 +37,6 @@ RULES: dict[tuple[str, str], int | str] = {
     ("ScenarioCell", "time_fraction"): 2,
     ("ScenarioCell", "vol_shocks_pct"): 2,
     ("CellPnl", "pct"): 2,
-    ("ContributionShare", "share_pct"): 0,
     ("CandidateResult", "worst_loss_vs_budget_pct"): 0,
     ("DailyPnlVol", "pct"): 3,                    # daily vol, % of notional: 0.214
     ("DailyPnlVol", "peak_pct"): 3,

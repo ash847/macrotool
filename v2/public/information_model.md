@@ -22,7 +22,8 @@ MacroTool recommends FX option packages for a PM's view and sizes them. You hold
 ### 1. The pair
 - **What we want to know:** which currency pair, base currency first (EURUSD, USDBRL).
 - **Why it matters:** everything is priced on that market.
-- **How PMs say it:** "BRL", "dollar-real", "EUR/USD", "short yen" (USDJPY). If the PM names only one currency, ask which it is against, unless the pair is obvious from context.
+- **How PMs say it:** "BRL", "dollar-real", "EUR/USD", "short yen" (USDJPY), "$BRL" (ticker style: usually the pair USDBRL). If the PM names only one currency, ask which it is against, unless the pair is obvious from context. Either way, read the direction back in both currencies before running ("USDBRL lower, so BRL stronger: right?"): MacroTool returns it as `resolved_view.direction_in_words`. A view read the wrong way round inverts every structure.
+- **NDF pairs:** BRL, TRY, INR and KRW are non-deliverable (`resolved_view.settlement`). There "the NDF" means the outright forward. On a deliverable pair, ask what the PM means by NDF.
 - **If you don't know:** MacroTool can't run. Supported pairs are listed in its reply.
 - **Sent as:** `view_change.pair`.
 
@@ -37,7 +38,7 @@ MacroTool recommends FX option packages for a PM's view and sizes them. You hold
 ### 3. The target
 - **What we want to know:** where the PM thinks spot will be at expiry: a level, or a move from today.
 - **Why it matters:** the recommendation is built around this level. It decides which packages are worth considering, how far out the strikes go, and how the PM's loss budget is set.
-- **How PMs say it:** "1.25", "5% higher", "back to the lows". A direction alone ("dollar weaker") can be priced but not compared: ask for a level. Ranges aren't supported yet: ask for the level the PM would plan around.
+- **How PMs say it:** "1.25", "5% higher", "back to the lows". "A carry trade" with no direction: send `stated_direction` "with_carry"; MacroTool picks the side that earns the carry, says which, and still needs a target level. A direction alone ("dollar weaker") can be priced but not compared: ask for a level. Ranges aren't supported yet: ask for the level the PM would plan around.
 - **If you don't know:** MacroTool can't recommend.
 - **Sent as:** `view_change.target`.
 
@@ -46,7 +47,9 @@ MacroTool recommends FX option packages for a PM's view and sizes them. You hold
 ### 4. Upside beyond the target (no caps)
 - **What we want to know:** if spot runs well past the target, does the PM want to keep making money? "No caps" is the same question: both leave only plain options, so ask it once.
 - **Why it matters:** most of the packages that look best at the target give up gains beyond it: they cap the payout, or stop paying once spot passes a level. If the PM wants to keep earning past the target, only plain options remain: simple and open-ended, but usually more expensive.
-- **How PMs say it:** "it could overshoot", "I don't want to be capped", "don't cap my upside", "no caps", "if it goes, it really goes", "I want to keep making money if it runs through". The other way: "that's roughly where it stops", "upside past there is nice to have, not essential" — both mean no, which is the default.
+- **How PMs say it:** "I don't want to be capped", "don't cap my upside", "no caps", "if it goes, it really goes", "I want to keep making money if it runs through". The other way: "that's roughly where it stops", "upside past there is nice to have, not essential" — both mean no, which is the default.
+- **Not the same as "no knock-outs":** "it could overshoot", "clean payoff if we overshoot", "I don't want a payoff that disappears" may only mean no structure that switches off past a level. That drops the ERKO alone and keeps capped payoffs (spreads, digitals, butterflies); "no caps" leaves plain options only. When the words could mean either, ask which, in those terms. Sent as `objectives.no_knockout`.
+- **Taking it back:** if the PM later says caps are fine, send `reset` with `objectives.participate_beyond_target`, not false: false means the move stops at the target, which also turns on paying at the target (item 8).
 - **If you don't know:** packages that cap or stop paying past the target are allowed. The target is treated as roughly where the move ends.
 - **If the PM says no** (the move stops there): MacroTool also requires the trade to pay at the target (item 8), unless the PM has said it needn't. Tell the PM.
 - **Importance:** high. It usually changes the top recommendation, and leaves only plain options.

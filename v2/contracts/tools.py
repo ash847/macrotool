@@ -100,6 +100,12 @@ class _AnalysisResult(ResultEnvelope):
 # --- prepare_analysis --------------------------------------------------------
 
 
+ResettableField = Literal[
+    "objectives.participate_beyond_target", "objectives.pay_at_target", "objectives.no_knockout",
+    "objectives.tail_constraint", "objectives.structure_constraint",
+]
+
+
 class PrepareAnalysisRequest(Frozen):
     context: ContextRef | None = Field(default=None, description="Omit to start a new analysis.")
     brief: str | None = Field(default=None, description="The PM's request in their words.")
@@ -107,6 +113,9 @@ class PrepareAnalysisRequest(Frozen):
     objectives: ObjectivesUpdate | None = Field(default=None, description="Only the fields that change.")
     risk: RiskUpdate | None = Field(default=None, description="Only the fields that change.")
     answers: tuple[Answer, ...] = ()
+    reset: tuple[ResettableField, ...] = Field(default=(), description=(
+        "Fields back to MacroTool's default, as if never stated, when the PM withdraws an answer ('caps are fine "
+        "after all'). Don't send false instead."))
 
     @model_validator(mode="after")
     def _something(self):
@@ -198,10 +207,10 @@ class CellPnl(Frozen):
 
 
 class ContributionShare(Frozen):
-    """Relative influence of one scenario on the result. Not a probability or a return."""
+    """One scenario that holds the structure up (contributors) or drags it down (detractors), most influential
+    first. Describe it in words; MacroTool gives no shares or weights (founder, 2026-12-17)."""
 
     scenario: str
-    share_pct: float = Field(ge=-100, le=100, description="Signed share of the total absolute weighted P&L, in % (+42 = 42% of the support).")
     cell_id: str | None = Field(default=None, description="The ScenarioCell this is; see the row and column meanings.")
 
 
@@ -255,6 +264,7 @@ class ScenarioLens(Frozen):
 ExclusionCode = Literal[
     "pm_tail_constraint",
     "pm_overshoot_participation",
+    "pm_no_knockout",
     "pm_target_precision",
     "pm_structure_constraint",
     "target_required",
@@ -313,7 +323,9 @@ class WouldChange(Frozen):
     wording: str = Field(description="MacroTool's question. Put it in your own words if it reads better.")
     reason: str
     default_if_unanswered: str | None = Field(default=None, description="What the current result assumes.")
-    top_three_now: tuple[str, ...] = Field(description="The engine's top three as things stand, in rank order.")
+    top_three_now: tuple[str, ...] = Field(description=(
+        "The top three of MacroTool's own list (vanillas and its alternatives) as things stand, in rank order. "
+        "Structures the PM named are not in it, so one of theirs that ranks higher is not reflected here: say so."))
     effects: tuple[AnswerEffect, ...]
 
 

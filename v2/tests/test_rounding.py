@@ -56,7 +56,6 @@ def test_compare_and_price_results_are_at_quoting_precision(market, pair, level)
         assert all(_places(b) <= lv for b in e.breakevens)
         for p in c.pnl_by_cell.values():
             assert _places(p.pct) <= 2 and (p.amount is None or _places(p.amount.amount) == 0)
-        assert all(_places(s.share_pct) <= 0 for s in (*c.contributors, *c.detractors))
 
     priced = svc.price_structure(PriceStructureRequest(context=ref, structure=StructureSpec(grammar="1x2 40d/20d")), ME)
     assert all(_places(l.strike) <= lv for l in priced.evidence.legs)

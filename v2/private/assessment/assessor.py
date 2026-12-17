@@ -426,8 +426,8 @@ def _brief(trade, market, candidates, exclusions, subject, focus) -> str:
                 continue
             if value is not None:
                 lines.append(f"  {path} = {value}")
-        lines.append("  helps most: " + ", ".join(f"{x.scenario} ({x.share_pct:+.0f}%)" for x in c.contributors))
-        lines.append("  hurts most: " + ", ".join(f"{x.scenario} ({x.share_pct:+.0f}%)" for x in c.detractors))
+        lines.append("  helps most: " + ", ".join(x.scenario for x in c.contributors))
+        lines.append("  hurts most: " + ", ".join(x.scenario for x in c.detractors))
         lines.append("  P&L by scenario, % of notional (fields pnl_by_cell[<cell>].gain_pct or .loss_pct; "
                      "money: .gain.amount or .loss.amount):")
         lines.append("   " + "; ".join(

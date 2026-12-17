@@ -186,7 +186,9 @@ def equal_risk(rows) -> list[dict]:
         if r["budget"] and r["notional"] is not None and r["worst_pct"] is not None:
             share = round(100.0 * max(0.0, -r["worst_pct"]) * r["notional"] / r["budget"])
             if share > 100 * w["over_budget_above"]:
-                key = "capped" if r["capped"] else "over_budget"
+                # Over budget whether or not it sits at the cap (a credit structure is always held there): it would
+                # be SMALLER at equal risk. Only an under-budget capped structure would be bigger (founder 2026-12-17).
+                key = "over_budget_capped" if r["capped"] else "over_budget"
             elif r["capped"] and share < 100 * w["capped_flag_below"]:
                 key = "capped"
             else:

@@ -108,8 +108,8 @@
     "delta_carry": "Delta carry"
   },
   "no_context": {
-    "name": "Even weighting",
-    "market_behavior": "No market regime in MacroTool matched this view, so every scenario counts the same.",
+    "name": "Neutral weighting",
+    "market_behavior": "No specific market regime in MacroTool matched this view, so it uses its neutral weighting: it doesn't favour a fast or a slow move, or an overshoot over a shortfall.",
     "trade_guidance": null
   },
   "lens_note": "How MacroTool weighs the scenarios for this view. Use it to explain a ranking or a scenario's importance when the PM asks; it never overrides the ranking.",
@@ -119,9 +119,10 @@
     "target_distance_sigma": "Target distance: how far the target is from today's spot, in standard deviations of the move to expiry (implied vol times the square root of the time to expiry). The engine picks its weighting regime and family scores on this number. Not a probability.",
     "rr_at_target": "Reward:risk at the target, net of premium: what the structure pays if spot finishes at the target, minus the premium, divided by the premium. 3.0 means it makes three times its cost; −1 means it pays nothing at the target. Not shown for zero-cost or credit structures.",
     "stop": "Stop and loss budget (fixed-loss sizing): the stop is measured from the forward. It sits on the other side of the forward from the target, at the forward-to-target distance divided by the reward:risk. The loss budget is capital times that distance, and each structure is sized so its modelled loss equals the budget.",
-    "vanilla_reference": "Vanilla baseline: the two best-scoring single options on the engine's list of strikes (at-the-money-forward out to 10 delta), on the view's side. Shown only if they make money at the target after their premium. They are the plain benchmark every other structure is compared with; other strikes can be priced on request.",
-    "contributions": "Helps most / hurts most: the scenarios that add most to, or take most from, the structure's scenario-weighted P&L, as a signed % of its total absolute weighted P&L.",
-    "equal_risk_rank": "Equal-risk rank: where a structure would rank if every structure were sized to lose the same amount in its worst scenario. A cheap structure capped at 10× capital puts less than the budget at risk, so it ranks higher at equal risk; a structure whose worst loss is far above the budget (credit structures, seagulls) ranks lower. It explains size effects; the ranking itself stays by P&L at the size actually traded.",
+    "vanilla_reference": "Vanilla baseline: the two best-scoring single options among every strike on the engine's ladder (at-the-money-forward, 40, 30, 25, 20, 15 and 10 delta), on the view's side. Shown only if they make money at the target after their premium. They are the plain benchmark every other structure is compared with; other strikes can be priced on request.",
+    "contributions": "Helps most / hurts most: the scenarios that do most to hold the structure up, or drag it down, in its ranking, most influential first. Describe them in words; MacroTool gives no shares.",
+    "equal_risk_rank": "Equal-risk rank: where a structure would rank if every structure were sized to lose the same amount in its worst scenario. A cheap structure that hits the 10× capital cap risks less than the budget, so at equal risk it would be bigger and rank higher. A structure that sells options (a 1x2, a seagull) can lose several times the budget in its worst scenario, so at equal risk it would be smaller and rank lower. It explains size effects; the ranking stays by P&L at the size actually traded.",
+    "worst_scenario_loss": "Worst scenario loss: the biggest loss across MacroTool's scenarios at the size the structure is traded, marked to market. The scenarios reach about half a standard deviation past the target and one standard deviation against the view, so a structure with an open-ended loss can lose more than this beyond them. It is not a contractual maximum loss.",
     "daily_pnl_vol": "Daily P&L vol: how much the structure's mark is expected to move from one business day to the next (one standard deviation), averaged over every business day to expiry. It assumes the trade is held to expiry with no stop and that spot moves at today's implied vol. A structure gets noisier as expiry nears if spot is close to a strike or barrier, so the noisiest day is usually near the end. For a PM with a daily P&L vol budget, the lower figure is the quieter way to hold the same view. It is not a loss limit or a forecast.",
   "quietest_rank": "Quietest rank: the structures in order of daily P&L vol at the size each is traded, 1 = quietest. It answers 'which is the quieter way to hold this view?'; the ranking itself stays by scenario-weighted P&L.",
   "tails": "A tail is a side where the structure is net short options beyond its last strike, so its loss keeps growing the further spot runs that way. A tail restriction excludes structures with an open-ended loss on that side."
@@ -155,7 +156,8 @@
     "_how": "Equal-risk rank: candidates re-ordered by scenario-weighted P&L per unit of worst scenario loss (the most negative cell of the grid), i.e. as if every one were sized to lose the same amount in its worst scenario. It never replaces the ranking. A sizing flag is shown when a candidate is capped and its worst scenario loss is below capped_flag_below times the budget, or its worst scenario loss is more than over_budget_above times the loss budget (fixed-loss sizing only). Founder approved the flag + equal-risk rank on 2026-12-08; wording not yet reviewed.",
     "over_budget_above": 1.1,
     "capped_flag_below": 0.95,
-    "capped": "Capped at 10× capital: its worst scenario loss is {share}% of the loss budget. At equal risk it would rank #{rank}.",
-    "over_budget": "Its worst scenario loss is {share}% of the loss budget. At equal risk it would rank #{rank}."
+    "capped": "Sized at the 10× capital cap, so its worst scenario loses only {share}% of the loss budget. At equal risk it would be bigger and rank #{rank}.",
+    "over_budget_capped": "Sized at the 10× capital cap, but its worst scenario loses {share}% of the loss budget. At equal risk it would be smaller and rank #{rank}.",
+    "over_budget": "Its worst scenario loses {share}% of the loss budget. At equal risk it would be smaller and rank #{rank}."
   }
 }

@@ -166,6 +166,12 @@ class ResolvedView(Frozen):
     horizon_days: int = Field(description="Days from today to expiry: the option's time to expiry. Not counted from "
                                           "the market data date.")
     option_side: Literal["call", "put"] = Field(description="Forward-relative.")
+    direction_in_words: str = Field(default="", description=(
+        "The direction in both currencies, e.g. 'USDBRL lower: BRL stronger, USD weaker'. Read it back to the PM "
+        "whenever they named one currency rather than the pair."))
+    settlement: Literal["ndf", "deliverable"] = Field(default="deliverable", description=(
+        "ndf = a non-deliverable pair: 'the NDF' is the outright forward, settled in cash. deliverable = settled "
+        "by delivery: 'NDF' from the PM may mean the outright forward or something else, so ask."))
 
 
 class MarketEvidence(EvidenceStamp):

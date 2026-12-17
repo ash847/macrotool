@@ -58,8 +58,10 @@
       "answer_kind": "choice",
       "options": [
         {"option_id": "target_aggressive", "label": "I think the target is sufficiently aggressive", "update": {"objectives": {"participate_beyond_target": false}}},
-        {"option_id": "participate_beyond", "label": "Spot can easily carry on and I want to participate", "update": {"objectives": {"participate_beyond_target": true}}}
+        {"option_id": "participate_beyond", "label": "Spot can easily carry on and I want to participate", "update": {"objectives": {"participate_beyond_target": true}}},
+        {"option_id": "no_knockout", "label": "It may carry on; a capped payoff is fine, but nothing that switches off past a level", "update": {"objectives": {"no_knockout": true}}}
       ],
+      "_no_knockout": "Third option added 2026-12-17 (founder, from case 010: 'clean payoff if we overshoot' meant no knock-outs, not uncapped). Drops the ERKO only; capped payoffs stay.",
       "materiality": "top_3_changes",
       "decision_consequence": "This answer will change the structures that will pay out if spot overshoots, so it depends on the size of the move and the rec list."
     },

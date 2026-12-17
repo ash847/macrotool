@@ -122,6 +122,8 @@ def _compare_definitions(trade: ResolvedTrade, candidates, exclusions, notices) 
         terms.append("contributions")
     if any(c.equal_risk_rank is not None for c in candidates):
         terms.append("equal_risk_rank")
+    if any(c.worst_loss_vs_budget_pct is not None for c in candidates):
+        terms.append("worst_scenario_loss")
     if any(c.structure.daily_pnl_vol is not None for c in candidates):
         terms.append("daily_pnl_vol")
     if any(c.quietest_rank is not None for c in candidates):
@@ -401,6 +403,7 @@ class MacroToolService:
             new_context, derived = True, ContextRef(context_id=prev.context_id, version=prev.version)
 
         unchanged = (prev is not None and not new_context and inputs == prev.inputs and not req.answers
+                     and not req.reset
                      and prev.snapshot.snapshot_id == self.market.ref.snapshot_id)
         if unchanged:
             ctx = prev
@@ -534,11 +537,21 @@ class MacroToolService:
                 f"{tenor} from today ({today:%d %b %Y}) is an expiry of {vc['expiry']:%a %d %b %Y}"
                 + (", moved off a weekend to the Monday" if rolled else "")
                 + ". Say this date to the PM.")))
+        if vc.get("stated_direction") == "with_carry":
+            side, carry_notice = self._carry_side(vc.get("pair") or view.get("pair"),
+                                                  vc.get("expiry") or view.get("expiry"), today)
+            notices.append(carry_notice)
+            if side is None:          # no pair yet, or no carry to earn: ask, as for any missing direction
+                vc.pop("stated_direction")
+            else:
+                vc["stated_direction"] = side
         if "target" in vc and "stated_direction" not in vc and vc["target"].get("direction"):
             view.pop("stated_direction", None)  # a target that carries its direction replaces the old wording
         view.update(vc)
         for key in vc:
             sources[f"view.{key}"] = "host_inline"
+        if any(n.code == "CARRY_DIRECTION" for n in notices):
+            sources["view.stated_direction"] = "inferred"
 
         # Answers to questions asked on the referenced version.
         state = self.store.get_elicitation(prev.context_id, prev.version, caller) if prev is not None else None
@@ -584,6 +597,15 @@ class MacroToolService:
         elif prev is None or base.view is None:
             issue = issue or "view"
 
+        if req.reset:
+            from v2.contracts.context import Objectives
+            defaults = Objectives().model_dump()
+            for path in req.reset:
+                section, name = path.split(".", 1)
+                objectives[name] = defaults[name]
+                sources.pop(path, None)
+            notices.append(Notice(code="FIELD_RESET", severity="info", message=(
+                "Back to MacroTool's default, as if never stated: " + ", ".join(req.reset) + ".")))
         if req.objectives:
             upd = req.objectives.model_dump(exclude_none=True)
             objectives.update(upd)
@@ -613,6 +635,43 @@ class MacroToolService:
         except ValueError as e:
             raise _Refused("unsupported", [Notice(code="INVALID_INPUTS", severity="error", message=str(e))])
         return inputs, sources, notices, issue, remember
+
+    def _carry_side(self, pair: str | None, expiry: date | None, today: date) -> tuple[str | None, Notice]:
+        """'A carry trade' with no direction → the side that earns the carry, read from spot and the forward to the
+        view's expiry (3 months when there is none yet). → (direction, CARRY_DIRECTION notice), or (None, a notice
+        saying what to ask) when there is no pair yet or the forward equals spot."""
+        from pricing.forwards import rate_context_for_snapshot
+
+        from v2.engine.dates import expiry_from_tenor
+        from v2.engine.facade import carry_direction, direction_in_words
+        from v2.service.rounding import level_decimals
+
+        if not pair:
+            return None, Notice(code="CARRY_NEEDS_PAIR", severity="warning",
+                                message="A carry trade's direction depends on the pair: ask which pair, then send it "
+                                        "with stated_direction with_carry.")
+        if pair not in self.market.snapshot.currencies:
+            raise _Refused("unsupported", [Notice(
+                code="UNSUPPORTED_PAIR", severity="error",
+                message=f"{pair} is not available. Supported pairs: {', '.join(self.market.pairs)}.")])
+        when = expiry or expiry_from_tenor(today, "3m")[0]
+        ccy = self.market.snapshot.get(pair)
+        spot = ccy.spot
+        fwd = rate_context_for_snapshot(ccy, max(1, (when - today).days) / 365.0).forward
+        side = carry_direction(fwd, spot)
+        if side is None:
+            return None, Notice(code="NO_CARRY", severity="warning",
+                                message=f"The {pair} forward equals spot, so neither side earns carry: ask the PM "
+                                        "which way.")
+        places = level_decimals(pair)
+        high = pair[3:6] if side == "base_lower" else pair[:3]
+        low = pair[:3] if side == "base_lower" else pair[3:6]
+        return side, Notice(code="CARRY_DIRECTION", severity="warning", message=(
+            f"Carry trade read as {direction_in_words(pair, side)}. The forward to {when:%d %b %Y} "
+            f"({fwd:.{places}f}) is {'above' if side == 'base_lower' else 'below'} spot ({spot:.{places}f}), so "
+            f"{high} pays the higher rate and holding {high} against {low} earns the carry. Tell the PM this is "
+            f"MacroTool's reading of 'carry trade' and let them correct it. If the view is not complete yet, send "
+            f"stated_direction {side} with the rest of it."))
 
     def _apply_remembered(self, caller: Owner, req: PrepareAnalysisRequest, sections: dict, sources: dict) -> list:
         """Fill fields from the client's earlier answers (rules with remember_answer). Skips a rule
@@ -739,7 +798,9 @@ def _summary(trade: ResolvedTrade) -> str:
 
     rv, inputs = trade.resolved_view, trade.inputs
     obj = inputs.objectives
-    move = "higher" if rv.direction == "base_higher" else "lower"
+    move = rv.direction_in_words.split(":", 1)[0].removeprefix(rv.pair).strip() or (
+        "higher" if rv.direction == "base_higher" else "lower")
+    words = rv.direction_in_words.split(": ", 1)[1] if ": " in rv.direction_in_words else ""
     target = (f"to {_quoted_level(rv.target_level, level_decimals(rv.pair))}" if rv.target_level is not None
               else "(no target level)")
     tails = {"lower_spot": "no open tail if spot falls", "higher_spot": "no open tail if spot rises",
@@ -751,13 +812,16 @@ def _summary(trade: ResolvedTrade) -> str:
     limits += [tails[obj.tail_constraint]] if obj.tail_constraint in tails else []
     limits += ["must keep paying if spot runs past the target"] if obj.participate_beyond_target else []
     limits += ["must make money at the target itself"] if obj.pay_at_target else []
+    limits += ["no knock-outs"] if obj.no_knockout else []
     sizing = ("fractional Kelly on your stated distribution" if trade.sizing_spec is not None
               else f"a fixed loss budget set for {trade.target_rr:.3g}-to-1 reward to risk"
               + {"default": " (the default; ask for a different ratio to change it)", "stated": " (your ratio)",
                  "loss_budget": " (from your loss amount)"}[trade.target_rr_source])
     today = trade.market_fields["today"]
-    return (f"{rv.pair} {move} {target} by {rv.expiry:%d %b %Y} ({rv.horizon_days} days from today, "
-            f"{today:%d %b %Y}), priced with {rv.option_side}s against the forward. "
+    ndf = (f" {rv.pair} is non-deliverable: its NDF is the outright forward." if rv.settlement == "ndf" else "")
+    return (f"{rv.pair} {move}" + (f" ({words})" if words else "")
+            + f" {target} by {rv.expiry:%d %b %Y} ({rv.horizon_days} days from today, "
+            f"{today:%d %b %Y}), priced with {rv.option_side}s against the forward.{ndf} "
             + (f"Restrictions: {'; '.join(limits)}. " if limits else "No restrictions. ")
             + f"Sized to {sizing}, on a linear-equivalent size of {trade.capital:,.0f} {trade.base_ccy}"
             + (" (the default; give yours to change it)." if trade.capital_source == "default" else "."))

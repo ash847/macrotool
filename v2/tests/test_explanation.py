@@ -99,8 +99,9 @@ def test_the_lens_names_the_regime_and_hides_the_weights(brl):
 
 
 def test_the_lens_follows_the_market(brl, market):
-    # USDBRL long USD at 5.60: no regime matches (against meaningful, not strong, carry) → even weighting.
-    assert brl.scenario_lens.name == "Even weighting" and brl.scenario_lens.trade_guidance is None
+    # USDBRL long USD at 5.60: no regime matches (against meaningful, not strong, carry) → neutral weighting.
+    assert brl.scenario_lens.name == "Neutral weighting" and brl.scenario_lens.trade_guidance is None
+    assert "counts the same" not in (brl.scenario_lens.market_behavior or "")   # founder 2026-12-17: no mechanics
     # USDJPY 150: little carry → a regime with commentary from the global store.
     jpy = _compare(market, "USDJPY", 150.0).scenario_lens
     assert jpy.name == "Directional, little carry"
@@ -156,8 +157,20 @@ def test_equal_risk_rank_and_sizing_flags():
     assert [o["equal_risk_rank"] for o in out] == [3, 2, 4, 1, None, 5]
     assert [o["worst_loss_vs_budget_pct"] for o in out] == [100, 50, 300, 0, None, 99]
     assert out[0]["sizing_flag"] is None and out[5]["sizing_flag"] is None
-    assert out[1]["sizing_flag"].startswith("Capped at 10× capital") and "50%" in out[1]["sizing_flag"] \
-        and "#2" in out[1]["sizing_flag"]
-    assert out[2]["sizing_flag"].startswith("Its worst scenario loss is 300%")
+    assert out[1]["sizing_flag"].startswith("Sized at the 10× capital cap, so") and "50%" in out[1]["sizing_flag"] \
+        and "bigger" in out[1]["sizing_flag"] and "#2" in out[1]["sizing_flag"]
+    assert out[2]["sizing_flag"].startswith("Its worst scenario loses 300%") and "smaller" in out[2]["sizing_flag"]
     # Not fixed-loss sized: ranks still given, no flag.
     assert all(o["sizing_flag"] is None for o in explain.equal_risk([{**r, "budget": None} for r in rows]))
+
+
+def test_a_credit_structure_at_the_cap_reads_as_over_budget():
+    # Case 006 (2026-12-16): a 1x2 held at the 10× cap lost 401% of the budget in its worst scenario, yet its flag
+    # said "capped", which reads as risking LESS than the budget. Over budget wins, and says it would be smaller.
+    from v2.engine import explain
+
+    rows = [dict(score_pct=0.010, worst_pct=-0.010, notional=10_000, capped=False, budget=100),
+            dict(score_pct=0.008, worst_pct=-0.004, notional=100_000, capped=True, budget=100)]   # 400% of budget
+    flag = explain.equal_risk(rows)[1]["sizing_flag"]
+    assert flag.startswith("Sized at the 10× capital cap, but its worst scenario loses 400%")
+    assert "smaller" in flag and "bigger" not in flag

@@ -145,7 +145,7 @@ def _pct(x: float | None) -> float | None:
 # inside ``shared_pricing()`` the expensive part (pricing + scenario scoring) runs once and each run only
 # re-applies its filters. Scoped per call (a ContextVar), so concurrent requests never share entries.
 _PRICING_CACHE: ContextVar[dict | None] = ContextVar("_PRICING_CACHE", default=None)
-_FILTER_ONLY_FIELDS = ("tail_constraint", "participate_beyond_target", "pay_at_target")
+_FILTER_ONLY_FIELDS = ("tail_constraint", "participate_beyond_target", "pay_at_target", "no_knockout")
 
 
 @contextmanager
@@ -366,6 +366,8 @@ class EngineFacade:
             pair=view.pair, direction=direction, direction_basis=direction_basis,
             target_level=setup.target, target_basis=basis, expiry=view.expiry, horizon_days=horizon,
             option_side="call" if setup.is_call else "put",
+            direction_in_words=direction_in_words(view.pair, direction),
+            settlement=settlement(view.pair),
         )
         market_fields = dict(
             today=today, market_data_date=data_date, spot=ms.spot, forward=ms.fwd, atm_vol_pct=ms.vol * 100.0,
@@ -493,6 +495,11 @@ class EngineFacade:
             notices.append(Notice(code="CONFLICTS_WITH_OVERSHOOT_PREFERENCE", severity="warning",
                                   message=f"{label}: {part_reason}. Priced for inspection; the engine would not "
                                           "recommend it."))
+        ko_reason = knockout_exclusion_reason(trade, read.request.family)
+        if ko_reason:
+            notices.append(Notice(code="CONFLICTS_WITH_KNOCKOUT_PREFERENCE", severity="warning",
+                                  message=f"{label}: {ko_reason}. Priced for inspection; the engine would not "
+                                          "recommend it."))
         target_reason = target_precision_exclusion_reason(trade, read.request.family, variant)
         if target_reason:
             notices.append(Notice(code="CONFLICTS_WITH_TARGET_PREFERENCE", severity="warning",
@@ -578,8 +585,8 @@ class EngineFacade:
             if unknown:
                 notices.append(Notice(code="UNKNOWN_FAMILY", severity="warning", message=(
                     f"Not a MacroTool family: {', '.join(unknown)}. Supported: {', '.join(supported_families())}.")))
-            alts, alt_exclusions = self._alternatives(trade, n_alt, skip_vanilla=include_vanilla,
-                                                      per_family=per_family, families=tuple(families))
+            alts, alt_exclusions, widened = self._alternatives(trade, n_alt, skip_vanilla=include_vanilla,
+                                                               per_family=per_family, families=tuple(families))
             scored.extend(alts)
             exclusions.extend(alt_exclusions)
             if alts:
@@ -590,6 +597,18 @@ class EngineFacade:
                 basis = (f"The engine's {len(alts)} highest-scoring supported "
                          f"{'structure' if len(alts) == 1 else 'structures'} for this view by scenario-weighted "
                          f"P&L, {scope}{each}, after your structure and tail preferences.")
+                if widened:
+                    from v2.engine.explain import family_name as _fn
+                    names = ", ".join(_fn(f) for f in widened)
+                    basis += f" Few types qualify, so more constructions of {names} are shown to fill the list."
+                    prefs, pm = _active_preferences(trade), _preference_exclusions(alt_exclusions)
+                    notices.append(Notice(code="NARROW_CHOICE", severity="warning", message=(
+                        "Only a few types of structure qualify for this view"
+                        + (f" under the PM's preferences ({prefs})" if prefs else "")
+                        + (f"; they ruled out: {pm}" if pm else "")
+                        + f". To fill the list MacroTool shows more constructions of {names}. Tell the PM this "
+                          "is why several of the same type appear, and which preference narrowed it, so they can "
+                          "relax it if they want a wider choice.")))
             else:
                 pm = _preference_exclusions(exclusions)
                 notices.append(Notice(code="NO_ALTERNATIVES", message=(
@@ -667,24 +686,32 @@ class EngineFacade:
             driver_meanings=explain.driver_meanings(), note=explain.lens_note(),
         )
 
-    def _vanilla_reference(self, trade: ResolvedTrade) -> tuple[list[_Scored], bool]:
-        """The VANILLAS_SHOWN best-scoring vanillas from the engine's curated menu (ATMF … 10Δ), best first,
-        and whether the PM's target-precision preference removed every one."""
+    def _vanilla_options(self, trade: ResolvedTrade) -> list:
+        """Every vanilla strike on the engine's ladder (ATMF … 10Δ, the 25Δ and 15Δ included), priced and scored on
+        the shared scenarios: [(variant, ScenarioEvidence)]. The app's curated menu leaves 25Δ and 15Δ unranked
+        ("ranked": false in structure_variants.json); V2 ranks them (founder, 2026-12-17: a 15Δ that beat the 20Δ
+        never appeared in MacroTool's own list). The shared file is not changed."""
         from analytics.structure_pricer import price_variants
 
         b = trade.budget
 
         def build():
+            ladder = vanilla_ladder()
             variants = price_variants(
                 trade.setup.market_state, "vanilla", target=trade.setup.target, is_call=trade.is_call,
                 stop_price=b.stop_price, loss_budget=b.loss_budget, linear_notional=trade.capital,
                 sizing_spec=trade.sizing_spec, smile=trade.setup.surface, warnings=[],
-                structure_constraint=trade.inputs.objectives.structure_constraint,
+                structure_constraint=trade.inputs.objectives.structure_constraint, variants_override=ladder,
             )
             return [(v, self._score(trade, "vanilla", v)) for v in variants]
 
+        return _cached(trade, "vanilla", build)
+
+    def _vanilla_reference(self, trade: ResolvedTrade) -> tuple[list[_Scored], bool]:
+        """The VANILLAS_SHOWN best-scoring vanillas on the full strike ladder, best first, and whether the PM's
+        target-precision preference removed every one."""
         kept, filtered = [], False
-        for v, scenario in _cached(trade, "vanilla", build):
+        for v, scenario in self._vanilla_options(trade):
             if target_precision_exclusion_reason(trade, "vanilla", v):
                 filtered = True
                 continue
@@ -701,8 +728,7 @@ class EngineFacade:
         notional, basis = _notional(variant, None, trade)
         from v2.engine.structures import FAMILY_SLOTS
         roles = FAMILY_SLOTS.get(family, ())
-        from v2.engine.explain import family_name
-        return _Scored(origin, family, f"{family_name(family)} {variant.variant_label}", variant,
+        return _Scored(origin, family, engine_label(family, variant, trade.pair), variant,
                        legs_struct or getattr(variant, "product_price", None), None, roles,
                        tuple(f"engine construction: {variant.variant_label}" for _ in roles),
                        notional, basis, scenario)
@@ -735,50 +761,75 @@ class EngineFacade:
             raise Unsupported("SCENARIO_MISMATCH", "Engine alternatives were not scored on the shared scenarios.")
 
         tails = resolved_tail_constraint(obj.tail_constraint, trade.direction)
-        exclusions = [Exclusion(family=f, reason_code=code, reason=_GATE_TEXT[code])
+        exclusions = [Exclusion(family=f, reason_code=code, reason=_gate_text(code, f, ms))
                       for f, code in sorted(gate_failures(ms, obj.structure_constraint).items())]
-        best: list[_Scored] = []
+        pools: dict[str, list[_Scored]] = {}
         for item in selector.shortlist:
             family = item.structure_id
-            if family == "vanilla" and skip_vanilla:
-                continue
             if families and family not in families:
                 continue
-            evals = inputs.variant_evaluations_by_structure.get(family) or []
-            if not evals:
+            if family == "vanilla":
+                # The full strike ladder, not the curated menu (see _vanilla_options).
+                priced = self._vanilla_options(trade)
+            else:
+                priced = [(e.variant, ScenarioEvidence(tuple(e.rows), e.pm_score))
+                          for e in (inputs.variant_evaluations_by_structure.get(family) or [])]
+            if not priced:
                 exclusions.append(Exclusion(family=family, reason_code="pricing_failed",
                                             reason="No construction of this family could be priced for this view."))
                 continue
             kept, why = [], None
-            for e in evals:
-                reason = preference_exclusion_reason(family, e.variant, obj.structure_constraint)
+            for variant, scenario in priced:
+                reason = preference_exclusion_reason(family, variant, obj.structure_constraint)
                 if reason:
                     why = why or ("pm_structure_constraint", reason)
                     continue
-                assign_variant_tails(family, e.variant, trade.is_call)
-                reason = tail_exclusion_reason(e.variant, tails, trade.direction)
+                reason = knockout_exclusion_reason(trade, family)
+                if reason:
+                    why = why or ("pm_no_knockout", reason)
+                    continue
+                assign_variant_tails(family, variant, trade.is_call)
+                reason = tail_exclusion_reason(variant, tails, trade.direction)
                 if reason:
                     why = why or ("pm_tail_constraint", reason)
                     continue
-                reason = participation_exclusion_reason(trade, family, e.variant)
+                reason = participation_exclusion_reason(trade, family, variant)
                 if reason:
                     why = why or ("pm_overshoot_participation", reason)
                     continue
-                reason = target_precision_exclusion_reason(trade, family, e.variant)
+                reason = target_precision_exclusion_reason(trade, family, variant)
                 if reason:
                     why = why or ("pm_target_precision", reason)
                     continue
-                kept.append(e)
+                kept.append((variant, scenario))
             if not kept:
                 code, reason = why
                 exclusions.append(Exclusion(family=family, reason_code=code, reason=reason))
                 continue
-            options = [self._engine_built(trade, family, e.variant, None, "engine_alternative",
-                                          ScenarioEvidence(tuple(e.rows), e.pm_score)) for e in kept]
+            options = [self._engine_built(trade, family, v, None, "engine_alternative", sc) for v, sc in kept]
             options.sort(key=lambda s: (s.score_ccy is not None, s.score_ccy or 0.0), reverse=True)
-            best.extend(options[:per_family])
-        best.sort(key=lambda s: (s.score_ccy is None, -(s.score_ccy or 0.0), s.family))
-        return best[:n], exclusions
+            if family == "vanilla" and skip_vanilla:
+                options = options[VANILLAS_SHOWN:]   # the best ones are already shown as the vanilla reference
+            pools[family] = options
+
+        def order(rows):
+            return sorted(rows, key=lambda s: (s.score_ccy is None, -(s.score_ccy or 0.0), s.family))
+
+        primary = [o for f, opts in pools.items() if not (f == "vanilla" and skip_vanilla) for o in opts[:per_family]]
+        best = order(primary)[:n]
+        widened: tuple[str, ...] = ()
+        if not families and len(best) < n and _preference_exclusions(exclusions):
+            # The PM's preferences removed whole types and too few are left: show more constructions of those that
+            # survive rather than a short list, and say which preference did it (founder, 2026-12-17; case 010 came
+            # down to two vanillas). A view where few types are eligible anyway is left as it is.
+            shown = {id(o) for o in best}
+            spare = order([o for f, opts in pools.items() for o in
+                           (opts if (f == "vanilla" and skip_vanilla) else opts[per_family:]) if id(o) not in shown])
+            extra = spare[:n - len(best)]
+            if extra:
+                best = order(best + extra)
+                widened = tuple(dict.fromkeys(o.family for o in extra))
+        return best, exclusions, widened
 
     # ----------------------------------------------------------------- evidence
 
@@ -822,8 +873,7 @@ class EngineFacade:
         def shares(rows):
             def cid(r):
                 return cell_ids.get(r["scenario"])
-            return tuple(ContributionShare(scenario=labels.get(cid(r), r["scenario"]), share_pct=r[_SHARE] * 100.0,
-                                           cell_id=cid(r))
+            return tuple(ContributionShare(scenario=labels.get(cid(r), r["scenario"]), cell_id=cid(r))
                          for r in rows if r[_SHARE] is not None)
         return shares(drivers["contributors"]), shares(drivers["detractors"])
 
@@ -896,6 +946,56 @@ class EngineFacade:
 
 
 # --- helpers -----------------------------------------------------------------
+
+
+def vanilla_ladder() -> list[dict]:
+    """Every vanilla strike in the shared catalog, the ones the app leaves unranked included (see
+    EngineFacade._vanilla_options). Parity tests swap in the app's curated menu to compare like for like."""
+    from analytics.structure_pricer import _load_variants
+
+    return [{k: v for k, v in entry.items() if k != "ranked"} for entry in _load_variants()["vanilla"]]
+
+
+def engine_label(family: str, variant, pair: str) -> str:
+    """'1x2 spread 25Δ / 10Δ' — the desk name and the catalog construction. The butterfly's wing is derived
+    (K3 = 2·K2 − K1), so its catalog label says 'wing': show the wing strike instead (case 004)."""
+    from v2.engine.explain import family_name
+    from v2.service.rounding import level_decimals
+
+    label = variant.variant_label
+    if family == "1x2x1_spread" and label.endswith("/ wing") and len(variant.strikes) >= 3:
+        label = label[: -len("wing")] + f"{variant.strikes[2]:.{level_decimals(pair)}f}"
+    return f"{family_name(family)} {label}"
+
+
+def direction_in_words(pair: str, direction: str) -> str:
+    """'USDBRL lower: BRL stronger, USD weaker' — the direction in both currencies, so a PM who named one
+    currency ('$BRL down') can check it was read the right way round."""
+    base, quote = pair[:3], pair[3:6]
+    up = direction == "base_higher"
+    return (f"{pair} {'higher' if up else 'lower'}: {quote if not up else base} stronger, "
+            f"{base if not up else quote} weaker")
+
+
+def settlement(pair: str) -> str:
+    """'ndf' for a non-deliverable pair (its facts file says instrument_type NDF), else 'deliverable'."""
+    from knowledge_engine.loader import load_convention_facts
+
+    try:
+        facts = load_convention_facts(pair)
+    except Exception:  # noqa: BLE001 — a pair without a facts file is priced as deliverable
+        return "deliverable"
+    return "ndf" if str(facts.get("instrument_type", "")).upper() == "NDF" or "ndf" in facts else "deliverable"
+
+
+def carry_direction(forward: float, spot: float) -> str | None:
+    """The side that earns the carry: forward above spot → the quote currency yields more → base_lower;
+    below → base_higher (CLAUDE.md, with_carry). None when the forward equals spot (no carry to earn)."""
+    if forward > spot:
+        return "base_lower"
+    if forward < spot:
+        return "base_higher"
+    return None
 
 _SHARE = "signed_share_of_total_absolute_contribution"
 
@@ -990,7 +1090,19 @@ def target_precision_exclusion_reason(trade: ResolvedTrade, family: str, variant
     return "it doesn't make money if spot finishes exactly at your target, once the premium is counted"
 
 
+# Families whose payoff switches off past a level (a knock-out barrier). The ERKO is the one MacroTool offers today.
+KNOCKOUT_FAMILIES = frozenset({"european_rko", "rko", "european_digital_rko"})
+
+
+def knockout_exclusion_reason(trade: ResolvedTrade, family: str) -> str | None:
+    """Why a family fails the PM's 'no knock-outs' preference (None = keeps it, or the preference is off)."""
+    if not trade.inputs.objectives.no_knockout or family not in KNOCKOUT_FAMILIES:
+        return None
+    return "its payoff switches off if spot goes past its barrier"
+
+
 _PREF_CODES = {"pm_tail_constraint": "tail", "pm_overshoot_participation": "keep paying past the target",
+               "pm_no_knockout": "no knock-outs",
                "pm_target_precision": "make money at the target", "pm_structure_constraint": "structure type"}
 
 
@@ -1036,9 +1148,30 @@ def _active_preferences(trade: ResolvedTrade) -> str:
         out.append("keep paying past the target")
     if obj.pay_at_target:
         out.append("make money at the target")
+    if obj.no_knockout:
+        out.append("no knock-outs")
     if obj.structure_constraint and obj.structure_constraint != "No restriction":
         out.append(obj.structure_constraint.lower())
     return "; ".join(out)
+
+
+def _gate_text(code: str, family: str, ms) -> str:
+    """The reason a family is gated out, with the target's distance where that is the reason: the PM sees how
+    far their target is and what the family needs, not just 'too close'."""
+    if code in ("target_too_close", "target_too_far") and ms.target_z_spot is not None:
+        from knowledge_engine.loader import load_affinity_scores
+
+        gates = load_affinity_scores()["structures"].get(family, {}).get("gates", {})
+        z = abs(ms.target_z_spot)
+        if code == "target_too_close" and "target_z_abs_min" in gates:
+            return (f"Your target is {z:.2f} standard deviations from spot, a small move for this expiry. MacroTool "
+                    f"only considers this type for targets at least {gates['target_z_abs_min']:g} standard deviations "
+                    f"away; closer in, a plain option does the job.")
+        if code == "target_too_far" and "target_z_abs_max" in gates:
+            return (f"Your target is {z:.2f} standard deviations from spot, a big move for this expiry. MacroTool "
+                    f"only considers this type for targets within {gates['target_z_abs_max']:g} standard "
+                    f"deviations.")
+    return _GATE_TEXT[code]
 
 
 _GATE_TEXT = {
@@ -1068,8 +1201,11 @@ def _sizing_note(s: _Scored, trade: ResolvedTrade) -> str:
     note = {
         "fixed_by_request": "Notional as given in the request.",
         "unsized": "Not sized: a target away from the forward is needed to set a loss budget.",
-        "capped": f"Notional capped at 10× capital ({10 * trade.capital:,.0f} {base}); "
-                  "its modelled loss at the stop is below the budget.",
+        "capped": (f"Notional held at the 10× capital cap ({10 * trade.capital:,.0f} {base}): a structure that "
+                   "collects premium is always sized there, so its loss can exceed the budget (see sizing_flag)."
+                   if (s.variant.net_premium_pct or 0.0) < 0 else
+                   f"Notional capped at 10× capital ({10 * trade.capital:,.0f} {base}); "
+                   "its modelled loss at the stop is below the budget."),
         "kelly": f"Fractional Kelly: λ = {trade.inputs.risk.kelly_lambda:g} of the growth-optimal size "
                  f"on the stated distribution, capital {trade.capital:,.0f} {base}.",
         "fixed_loss": (f"Sized so the modelled loss at the stop is {trade.budget.loss_budget:,.0f} {base}. "

@@ -27,6 +27,8 @@ SYNONYMS: dict[str, tuple[str, ...] | None] = {
     "direction": ("stated_direction",),
     "overshoot": ("participate_beyond_target",), "participate_beyond": ("participate_beyond_target",),
     "participation": ("participate_beyond_target",),
+    "knockout": ("no_knockout",), "no_knockouts": ("no_knockout",), "no_barrier": ("no_knockout",),
+    "no_barriers": ("no_knockout",), "clear": ("reset",), "unset": ("reset",),
     "target_precision": ("pay_at_target",), "pay_at": ("pay_at_target",),
     "objective": ("primary_objective",),
     "alternatives": ("engine_alternatives",), "max_alternatives": ("engine_alternatives",),

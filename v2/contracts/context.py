@@ -41,6 +41,9 @@ from v2.contracts.common import ContextRef, Frozen, Money, Source
 from v2.contracts.elicitation import Answer
 
 Direction = Literal["base_higher", "base_lower"]  # relative to the base currency (ccy1)
+# What the host may send as a stated direction: a direction, or "with_carry" when the PM asks for a carry trade
+# without saying which way. MacroTool reads the side from spot and the forward and stores a Direction.
+StatedDirection = Literal["base_higher", "base_lower", "with_carry"]
 
 # --- Targets ---------------------------------------------------------------
 
@@ -153,8 +156,12 @@ _TAIL_CONSTRAINT = (
     "higher_spot. Seagulls, 1x2s and risk reversals have tails; this excludes them on that side.")
 _PARTICIPATE = (
     "True = the PM expects spot may run well past the target and wants to participate: only structures whose expiry "
-    "payoff keeps rising past the target are recommended. PM words: 'keep making money past the target', 'it could "
-    "overshoot', 'don't cap me', 'no caps'. Send this, not structure_constraint 'Avoid capped structures', for no caps.")
+    "payoff keeps rising past the target are recommended (plain options). PM words: 'keep making money past the "
+    "target', 'no caps'. Not structure_constraint 'Avoid capped structures'. 'No knock-outs' is no_knockout; a loose "
+    "'clean payoff if it overshoots' is ambiguous: ask. False = the move stops at the target; to withdraw, use reset.")
+_NO_KNOCKOUT = (
+    "True = drop structures whose payoff switches off past a level (the ERKO). Capped payoffs (spreads, digitals, "
+    "butterflies) stay. PM words: 'no knock-outs', 'no barriers', 'no payoff that disappears'.")
 _PAY_AT_TARGET = (
     "True = the PM needs to make money if spot finishes exactly at the target: only structures with a positive net "
     "P&L at the target at expiry (premium included) are recommended. PM words: 'it has to pay at the target', "
@@ -169,6 +176,7 @@ class Objectives(Frozen):
     tail_constraint: TailConstraint = Field(default="none", description=_TAIL_CONSTRAINT)
     participate_beyond_target: bool = Field(default=False, description=_PARTICIPATE)
     pay_at_target: bool = Field(default=False, description=_PAY_AT_TARGET)
+    no_knockout: bool = Field(default=False, description=_NO_KNOCKOUT)
 
 
 class StatedDistribution(Frozen):
@@ -265,10 +273,11 @@ class ViewUpdate(Frozen):
         "An object with a kind: {\"kind\": \"level\", \"level\": 1.25} for a level; {\"kind\": \"move\", \"pct\": 6, "
         "\"direction\": \"base_lower\"} for a % move (from spot); {\"kind\": \"direction\", \"direction\": "
         "\"base_higher\"} when there is no target. A bare number is not accepted."))
-    stated_direction: Direction | None = Field(default=None, description=(
+    stated_direction: StatedDirection | None = Field(default=None, description=(
         "The direction in the PM's words, relative to the base currency (first in the pair): base_higher = the base "
         "strengthens ('USDBRL higher', 'BRL weakens'); base_lower = it weakens. The field is stated_direction, not "
-        "direction. Optional with a target level: MacroTool reads the direction from it."))
+        "direction. Optional with a target level. with_carry = 'a carry trade', no direction given: MacroTool picks "
+        "the side that earns the carry and says which (CARRY_DIRECTION)."))
     expected_path: ExpectedPath | None = Field(default=None, description=(
         "How the PM expects spot to get there: early_move, steady, late_move, choppy."))
     conviction: Literal["low", "medium", "high"] | None = None
@@ -295,6 +304,7 @@ class ObjectivesUpdate(Frozen):
     tail_constraint: TailConstraint | None = Field(default=None, description=_TAIL_CONSTRAINT)
     participate_beyond_target: bool | None = Field(default=None, description=_PARTICIPATE)
     pay_at_target: bool | None = Field(default=None, description=_PAY_AT_TARGET)
+    no_knockout: bool | None = Field(default=None, description=_NO_KNOCKOUT)
 
 
 class RiskUpdate(Frozen):
