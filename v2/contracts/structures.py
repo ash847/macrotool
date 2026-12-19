@@ -260,7 +260,7 @@ class StructureEvidence(EvidenceStamp):
     target_pnl: Money | None = None
     rr_at_target: float | None = Field(default=None, description=(
         "Reward:risk at the target, net of premium: (payoff − premium) / premium. "
-        "−1 = pays nothing at the target. None for zero-cost or credit structures."))
+        "−1 = pays nothing at the target. None for zero-cost or credit structures. Not the sizing ratio."))
     max_loss: Money | None = Field(description="Contractual maximum loss; None when unbounded or unknown.")
     max_loss_basis: Literal["contractual", "unbounded", "unknown"]
     can_lose_beyond_premium: bool | None

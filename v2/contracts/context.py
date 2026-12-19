@@ -376,6 +376,9 @@ class AnalysisContext(Frozen):
         description="Where each set input came from, keyed by path, e.g. {'view.target': 'pm_stated_in_brief'}.",
     )
     answers: tuple[Answer, ...] = ()
+    draft_view: ViewUpdate | None = Field(default=None, description=(
+        "The view fields given so far while the view is incomplete (e.g. pair and expiry, no target yet), kept for "
+        "the next call. None once the view is complete."))
 
     @model_validator(mode="after")
     def _parent(self):
@@ -396,7 +399,8 @@ class AnalysisContext(Frozen):
 
     def revise(self, *, new_version: int, created_at: datetime, inputs: AnalysisInputs,
                answers: tuple[Answer, ...] | None = None,
-               field_sources: dict[str, Source] | None = None) -> "AnalysisContext":
+               field_sources: dict[str, Source] | None = None,
+               draft_view: ViewUpdate | None = None) -> "AnalysisContext":
         """Return a new version branched from THIS one. ``new_version`` comes from the store.
 
         A pair or direction change is a new idea, not a revision: start a new
@@ -418,6 +422,7 @@ class AnalysisContext(Frozen):
             "parent_version": self.version,
             "created_at": created_at,
             "inputs": inputs.model_dump(),
+            "draft_view": draft_view.model_dump() if draft_view is not None else None,
             "answers": [a.model_dump() for a in (self.answers if answers is None else answers)],
             "field_sources": self.field_sources if field_sources is None else field_sources,
         })

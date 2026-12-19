@@ -7,7 +7,7 @@
       "enabled": true,
       "source": "Founder, 2026-12-01. 'Short options' means uncovered short options only (structures that can lose more than their premium); covered shorts such as a 1x1 spread or the 1x2x1 are not affected.",
       "_open": "Founder decided 2026-12-03: option labels name the pair ('if USDBRL falls'), filled from the trade; 'the pair' when recalling a remembered answer. 'reason' and 'default_if_unanswered' approved by founder 2026-12-03.",
-      "applies_when": "No tail preference has been set or confirmed for this context, and the client has not answered it in an earlier analysis (remember_answer).",
+      "applies_when": "No tail preference has been set or confirmed for this context, and the client has not answered it for this pair in an earlier analysis (remember_answer, kept per pair).",
       "priority": 10,
       "blocking": false,
       "ask_before_results": true,

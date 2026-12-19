@@ -212,3 +212,51 @@ def test_a_credit_structure_at_the_cap_is_not_said_to_risk_less(market):
     assert one_by_two.structure.notional_basis == "capped"
     assert "below the budget" not in one_by_two.structure.sizing_note
     assert one_by_two.sizing_flag.startswith("Sized at the 10× capital cap, but")
+
+
+# --- 012: a view without a target is kept between calls ------------------------------------------------------------
+
+
+def test_a_view_without_a_target_is_kept_until_the_target_arrives(market):
+    svc = _svc(market)
+    r1 = svc.prepare_analysis(PrepareAnalysisRequest(
+        brief="short EURPLN carry for 3m", view_change=ViewUpdate(pair="EURPLN", tenor="3m",
+                                                                    stated_direction="base_lower")), ME)
+    assert r1.status == "needs_input"
+    ref1 = ContextRef(context_id=r1.context_id, version=r1.context_version)
+    r2 = svc.prepare_analysis(PrepareAnalysisRequest(
+        context=ref1, view_change=ViewUpdate(target=TargetLevel(level=4.3250))), ME)
+    assert r2.status == "complete"
+    assert r2.resolved_view.pair == "EURPLN" and r2.resolved_view.direction == "base_lower"
+
+
+def test_each_partial_step_is_kept(market):
+    svc = _svc(market)
+    r1 = svc.prepare_analysis(PrepareAnalysisRequest(brief="EURPLN", view_change=ViewUpdate(pair="EURPLN")), ME)
+    r2 = svc.prepare_analysis(PrepareAnalysisRequest(
+        context=ContextRef(context_id=r1.context_id, version=r1.context_version),
+        view_change=ViewUpdate(tenor="3m")), ME)
+    assert r2.context_version > r1.context_version
+    r3 = svc.prepare_analysis(PrepareAnalysisRequest(
+        context=ContextRef(context_id=r2.context_id, version=r2.context_version),
+        view_change=ViewUpdate(target=TargetLevel(level=4.3250))), ME)
+    assert r3.status == "complete" and r3.resolved_view.pair == "EURPLN"
+
+
+# --- 013: two reward-to-risk ratios, and the stop level ------------------------------------------------------------
+
+
+def test_the_sizing_ratio_is_named_apart_from_a_structures_reward_to_risk(market):
+    c = _compare(_svc(market), "USDBRL", 5.60)
+    basis = c.sizing_basis
+    assert basis.reward_to_risk == 3 and basis.stop_level is not None
+    assert "sizing ratio" in basis.statement and "rr_at_target" in basis.statement
+    assert f"{basis.stop_level:.4f}" in basis.statement
+    assert "not how good it is" in c.definitions["sizing_ratio"]
+    assert "not the sizing ratio" in c.definitions["rr_at_target"]
+
+
+def test_the_stop_sits_on_the_far_side_of_the_forward(market):
+    c = _compare(_svc(market), "USDBRL", 5.60)
+    fwd = c.market.forward
+    assert c.sizing_basis.stop_level < fwd < 5.60          # target above the forward, stop below it

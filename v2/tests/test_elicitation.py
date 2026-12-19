@@ -107,18 +107,51 @@ def _answer_tail(svc, option_id, who=ME, **kw):
         context=_ref(r1), answers=(Answer(question_id="q-tail-side", option_id=option_id),)), who)
 
 
-def test_a_remembered_answer_carries_into_the_clients_next_analysis(svc):
-    """Founder 2026-12-01: skip the tail question if this client answered it before (any conversation)."""
+def test_a_remembered_answer_carries_into_the_clients_next_analysis_on_the_same_pair(svc):
+    """Founder 2026-12-01: skip the tail question if this client answered it before (any conversation).
+    Narrowed 2026-12-19 (Vincent, cases 012 and 013): only for the same pair."""
     _answer_tail(svc, "no_short_options")
     later = Owner(tenant_id=ME.tenant_id, user_id=ME.user_id, conversation_id="another-chat")
     r = svc.prepare_analysis(PrepareAnalysisRequest(
-        view_change=ViewUpdate(pair="GBPUSD", expiry=date(2027, 3, 19), target=TargetLevel(level=1.2846))), later)
+        view_change=ViewUpdate(pair="USDBRL", expiry=date(2027, 3, 19), target=TargetLevel(level=5.70))), later)
     assert "q-tail-side" not in {q.question_id for q in r.questions}
     ctx = svc.store.get_context(r.context_id, r.context_version, later)
     assert ctx.inputs.objectives.tail_constraint == "both"
     assert ctx.field_sources["objectives.tail_constraint"] == "client_profile"
     note = next(n for n in r.notices if n.code == "CLIENT_PREFERENCE_APPLIED")
-    assert "I do not want to be short any optionality" in note.message
+    assert "I do not want to be short any optionality" in note.message and "for USDBRL" in note.message
+
+
+def test_a_remembered_answer_does_not_carry_to_another_pair(svc):
+    _answer_tail(svc, "no_short_options")
+    later = Owner(tenant_id=ME.tenant_id, user_id=ME.user_id, conversation_id="another-chat")
+    r = svc.prepare_analysis(PrepareAnalysisRequest(
+        view_change=ViewUpdate(pair="GBPUSD", expiry=date(2027, 3, 19), target=TargetLevel(level=1.2846))), later)
+    assert "q-tail-side" in {q.question_id for q in r.questions}
+    assert "CLIENT_PREFERENCE_APPLIED" not in {n.code for n in r.notices}
+    assert svc.store.get_context(r.context_id, r.context_version, later).inputs.objectives.tail_constraint == "none"
+
+
+def test_switching_pair_drops_the_remembered_answer_but_keeps_one_stated_in_the_chat(svc):
+    _answer_tail(svc, "no_short_options")                                    # remembered for USDBRL
+    chat = Owner(tenant_id=ME.tenant_id, user_id=ME.user_id, conversation_id="chat-2")
+    r1 = svc.prepare_analysis(PrepareAnalysisRequest(
+        view_change=ViewUpdate(pair="USDBRL", expiry=FEB, target=TargetLevel(level=5.60))), chat)
+    assert any(n.code == "CLIENT_PREFERENCE_APPLIED" for n in r1.notices)
+    r2 = svc.prepare_analysis(PrepareAnalysisRequest(
+        context=_ref(r1), view_change=ViewUpdate(pair="GBPUSD", expiry=date(2027, 3, 19),
+                                                 target=TargetLevel(level=1.2846))), chat)
+    assert r2.new_context
+    assert any(n.code == "CLIENT_PREFERENCE_NOT_CARRIED" for n in r2.notices)
+    assert svc.store.get_context(r2.context_id, r2.context_version, chat).inputs.objectives.tail_constraint == "none"
+
+    stated = svc.prepare_analysis(PrepareAnalysisRequest(
+        view_change=ViewUpdate(pair="EURUSD", expiry=FEB, target=TargetLevel(level=1.25)),
+        objectives=ObjectivesUpdate(tail_constraint="both")), chat)
+    moved = svc.prepare_analysis(PrepareAnalysisRequest(
+        context=_ref(stated), view_change=ViewUpdate(pair="GBPUSD", expiry=date(2027, 3, 19),
+                                                     target=TargetLevel(level=1.2846))), chat)
+    assert svc.store.get_context(moved.context_id, moved.context_version, chat).inputs.objectives.tail_constraint == "both"
 
 
 def test_what_the_host_sends_now_beats_the_remembered_answer(svc):

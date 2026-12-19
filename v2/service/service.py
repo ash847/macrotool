@@ -75,7 +75,7 @@ def _common_terms(trade: ResolvedTrade, tail_in_play: bool) -> list[str]:
     if trade.resolved_view is not None and trade.market_fields.get("target_distance_sigma") is not None:
         terms.append("target_distance_sigma")
     if trade.budget is not None and trade.sizing_spec is None:
-        terms.append("stop")
+        terms += ["stop", "sizing_ratio"]
     if tail_in_play:
         terms.append("tails")
     return terms
@@ -389,7 +389,7 @@ class MacroToolService:
         try:
             if req.context is not None:
                 prev = self._get(req.context, caller)
-            inputs, sources, notices, issue, remember = self._apply_updates(prev, req, caller, today)
+            inputs, sources, notices, issue, remember, draft = self._apply_updates(prev, req, caller, today)
         except _Refused as r:
             return PrepareAnalysisResult(status=r.status, readiness="unsupported", notices=r.notices,
                                          context_id=req.context.context_id if req.context else None,
@@ -403,7 +403,7 @@ class MacroToolService:
             new_context, derived = True, ContextRef(context_id=prev.context_id, version=prev.version)
 
         unchanged = (prev is not None and not new_context and inputs == prev.inputs and not req.answers
-                     and not req.reset
+                     and not req.reset and draft == prev.draft_view
                      and prev.snapshot.snapshot_id == self.market.ref.snapshot_id)
         if unchanged:
             ctx = prev
@@ -411,14 +411,14 @@ class MacroToolService:
             ctx = AnalysisContext(
                 context_id=self._new_id("ctx"), version=1, derived_from=derived, owner=caller,
                 created_at=self._clock(), snapshot=self.market.ref, inputs=inputs, field_sources=sources,
-                answers=tuple(req.answers),
+                answers=tuple(req.answers), draft_view=draft,
             )
             self.store.add_context(ctx)
         else:
             ctx = AnalysisContext.model_validate({
                 **prev.revise(new_version=self.store.next_version(prev.context_id), created_at=self._clock(),
                               inputs=inputs, answers=(*prev.answers, *req.answers),
-                              field_sources=sources).model_dump(),
+                              field_sources=sources, draft_view=draft).model_dump(),
                 "snapshot": self.market.ref.model_dump(),
             })
             self.store.add_context(ctx)
@@ -517,17 +517,24 @@ class MacroToolService:
     def _apply_updates(self, prev, req: PrepareAnalysisRequest, caller, today: date):
         """Merge partial updates and answers into the previous inputs.
 
-        → (inputs, field_sources, notices, open_issue | None, answers_to_remember).
+        → (inputs, field_sources, notices, open_issue | None, answers_to_remember, draft_view | None).
 
-        A brand-new analysis (no previous context) starts from the client's remembered
-        answers for rules marked ``remember_answer``; anything the host sends overrides them."""
+        When the pair is first known, or changes, the analysis takes the client's remembered answers for THAT pair
+        (rules marked ``remember_answer``); anything the host sends overrides them. An incomplete view (no target
+        yet) comes back as draft_view, so the next call carries on from it."""
         base = prev.inputs if prev is not None else AnalysisInputs()
         sources = dict(prev.field_sources) if prev is not None else {}
         notices: list[Notice] = []
         issue = None
         remember: list[tuple[str, str]] = []
 
-        view = base.view.model_dump() if base.view is not None else {}
+        if base.view is not None:
+            view = base.view.model_dump()
+        elif prev is not None and prev.draft_view is not None:
+            view = prev.draft_view.model_dump(exclude_none=True)
+        else:
+            view = {}
+        prev_pair = view.get("pair")
         vc = req.view_change.model_dump(exclude_none=True) if req.view_change else {}
         if "tenor" in vc:   # counted from today, never from the market data date (v2.engine.dates)
             from v2.engine.dates import expiry_from_tenor
@@ -579,11 +586,11 @@ class MacroToolService:
                 for section, fields in option["update"].items():
                     sections[section].update(fields)
                     sources.update({f"{section}.{k}": "pm_confirmed" for k in fields})
-                if rule.get("remember_answer"):
-                    remember.append((q.issue, answer.option_id))
+                if rule.get("remember_answer") and view.get("pair"):
+                    remember.append((_remember_key(q.issue, view["pair"]), answer.option_id))
 
-        if prev is None:
-            notices += self._apply_remembered(caller, req, sections, sources)
+        if view.get("pair") and (prev is None or view["pair"] != prev_pair):
+            notices += self._apply_remembered(caller, req, sections, sources, view["pair"], prev_pair)
 
         new_view = None
         if view:
@@ -645,7 +652,11 @@ class MacroToolService:
                                                     "objectives": objectives, "risk": risk})
         except ValueError as e:
             raise _Refused("unsupported", [Notice(code="INVALID_INPUTS", severity="error", message=str(e))])
-        return inputs, sources, notices, issue, remember
+        draft = None
+        if view and new_view is None:
+            from v2.contracts.context import ViewUpdate
+            draft = ViewUpdate.model_validate({k: v for k, v in view.items() if v is not None})
+        return inputs, sources, notices, issue, remember, draft
 
     def _carry_side(self, pair: str | None, expiry: date | None, today: date) -> tuple[str | None, Notice]:
         """'A carry trade' with no direction → the side that earns the carry, read from spot and the forward to the
@@ -684,35 +695,58 @@ class MacroToolService:
             f"MacroTool's reading of 'carry trade' and let them correct it. If the view is not complete yet, send "
             f"stated_direction {side} with the rest of it."))
 
-    def _apply_remembered(self, caller: Owner, req: PrepareAnalysisRequest, sections: dict, sources: dict) -> list:
-        """Fill fields from the client's earlier answers (rules with remember_answer). Skips a rule
-        when the request itself sets any of its fields: what the host sends now wins."""
+    def _apply_remembered(self, caller: Owner, req: PrepareAnalysisRequest, sections: dict, sources: dict,
+                          pair: str, prev_pair: str | None) -> list:
+        """Fill fields from the client's earlier answers for this pair (rules with remember_answer). Answers are
+        kept per pair: a PM who takes open-ended risk on USDJPY may not on USDBRL (founder via Vincent, 15 and
+        18 Dec). Skips a rule when the request sets any of its fields (what the host sends now wins) or the PM
+        stated it in this conversation. A remembered answer for the previous pair does not carry to the new one."""
+        from v2.contracts.context import Objectives, RiskAssumptions
         from v2.private.elicitation.elicitor import _fill_plain
         sent = {f"view.{k}" for k in (req.view_change.model_dump(exclude_none=True) if req.view_change else {})} \
             | {f"objectives.{k}" for k in (req.objectives.model_dump(exclude_none=True) if req.objectives else {})} \
             | {f"risk.{k}" for k in (req.risk.model_dump(exclude_none=True) if req.risk else {})}
         saved = self.store.get_client_answers(caller)
         notices = []
+        defaults = {"objectives": Objectives().model_dump(), "risk": RiskAssumptions().model_dump()}
         for rule in self.elicitor_rules()["rules"]:
-            if not (rule.get("enabled") and rule.get("remember_answer")) or rule["issue"] not in saved:
+            if not (rule.get("enabled") and rule.get("remember_answer")):
                 continue
-            option = next((o for o in rule.get("options", ()) if o["option_id"] == saved[rule["issue"]]["option_id"]),
+            rule_paths = {f"{sec}.{k}" for o in rule.get("options", ()) for sec, fields in o["update"].items()
+                          for k in fields}
+            if rule_paths & sent or any(sources.get(p) not in (None, "client_profile") for p in rule_paths):
+                continue
+            carried = [p for p in rule_paths if sources.get(p) == "client_profile"]
+            for p in carried:              # the previous pair's remembered answer: not for this pair
+                sec, name = p.split(".", 1)
+                if sec in defaults:
+                    sections[sec][name] = defaults[sec][name]
+                sources.pop(p, None)
+            saved_answer = saved.get(_remember_key(rule["issue"], pair))
+            option = next((o for o in rule.get("options", ()) if saved_answer and o["option_id"] == saved_answer["option_id"]),
                           None)
-            if option is None:     # the rule's options changed since: ask again
-                continue
-            paths = {f"{sec}.{k}" for sec, fields in option["update"].items() for k in fields}
-            if paths & sent:
+            if option is None:     # never answered for this pair, or the rule's options changed since: ask again
+                if carried:
+                    notices.append(Notice(code="CLIENT_PREFERENCE_NOT_CARRIED", severity="info", message=(
+                        f"The PM's earlier answer to \"{_fill_plain(rule['wording'])}\" was for {prev_pair}; "
+                        f"answers are kept per pair, so it does not apply to {pair}.")))
                 continue
             for section, fields in option["update"].items():
                 sections[section].update(fields)
-            sources.update({p: "client_profile" for p in paths})
+            sources.update({f"{sec}.{k}": "client_profile" for sec, fields in option["update"].items() for k in fields})
             notices.append(Notice(
                 code="CLIENT_PREFERENCE_APPLIED", severity="warning",
-                message=f"Using the PM's earlier answer to \"{_fill_plain(rule['wording'])}\": "
+                message=f"Using the PM's earlier answer for {pair} to \"{_fill_plain(rule['wording'])}\": "
                         f"\"{_fill_plain(option['label'])}\". Tell the PM; if it has changed, send the new "
                         f"preference in objectives.",
                 refers_to=(f"q-{rule['issue'].replace('_', '-')}",)))
         return notices
+
+
+def _remember_key(issue: str, pair: str) -> str:
+    """Remembered answers are stored per client per pair: 'tail_side|USDBRL'. Answers saved before 2026-12-19 have
+    no pair and are no longer read; the PM is asked again, once per pair."""
+    return f"{issue}|{pair}"
 
 
 # --- deterministic questions the service itself asks -----------------------------

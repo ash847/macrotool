@@ -18,6 +18,7 @@ RULES: dict[tuple[str, str], int | str] = {
     ("Money", "amount"): 0,
     ("ResolvedView", "target_level"): LEVEL,
     ("MarketEvidence", "spot"): LEVEL,
+    ("SizingBasis", "stop_level"): LEVEL,
     ("MarketEvidence", "forward"): LEVEL,
     ("MarketEvidence", "atm_vol_pct"): 2,             # vol points: 14.35
     ("MarketEvidence", "target_distance_sigma"): 1,

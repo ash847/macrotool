@@ -86,8 +86,12 @@ class SizingBasis(Frozen):
     loss_budget: Money | None = Field(
         default=None, description="Fixed-loss budget each structure is sized to. None under Kelly or with no target.")
     reward_to_risk: float | None = Field(
-        default=None, description="Reward to risk the loss budget is set for (3 = 3-to-1). None under Kelly or with "
+        default=None, description="The sizing ratio (3 = 3-to-1): a forward's gain on the move to the target over "
+                                  "its loss at the stop. Not a structure's rr_at_target. None under Kelly or with "
                                   "no target. Tell the PM this ratio in the first reply that shows results.")
+    stop_level: float | None = Field(
+        default=None, description="Spot level of the modelled stop the loss budget is measured to. None under Kelly "
+                                  "or with no target.")
     reward_to_risk_source: Literal["default", "stated", "loss_budget"] | None = Field(
         default=None, description="'default' = MacroTool's 3-to-1, which the PM can change by asking; 'stated' = "
                                   "the PM asked for this ratio; 'loss_budget' = set by the loss amount the PM gave.")

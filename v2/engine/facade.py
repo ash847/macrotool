@@ -466,6 +466,8 @@ class EngineFacade:
         cap_words = f"{trade.capital_report:,.0f} {base}" + (
             f" ({given.amount:,.0f} {given.currency} converted at spot)" if given else "") + (
             " (MacroTool's default; the PM can give their own)" if trade.capital_source == "default" else "")
+        from v2.service.rounding import level_decimals
+
         if method == "kelly":
             how = f"fractional Kelly (λ {risk.kelly_lambda:g}) on the stated distribution"
         elif budget is not None:
@@ -473,9 +475,12 @@ class EngineFacade:
             if trade.target_rr_source == "loss_budget":
                 how += ", as the PM gave it"
             else:
-                how += f", set for {_ratio(trade.target_rr)} reward to risk on the move to the target" + (
-                    " (MacroTool's default; the PM can ask for a different ratio)"
-                    if trade.target_rr_source == "default" else " (the PM's ratio)")
+                how += (f", set for {_ratio(trade.target_rr)} reward to risk on a forward: its gain on the move to "
+                        f"the target against its loss at the stop, {trade.budget.stop_price:.{level_decimals(trade.pair)}f}")
+                how += (" (MacroTool's default; the PM can ask for a different ratio)"
+                        if trade.target_rr_source == "default" else " (the PM's ratio)")
+                how += (". This is the sizing ratio, not a structure's own reward to risk at the target "
+                        "(rr_at_target)")
         else:
             how = "no loss budget (no target away from the forward), so structures are unsized"
         fixed = method == "fixed_loss" and budget is not None
@@ -487,6 +492,7 @@ class EngineFacade:
                            if trade.report_basis != "base" or trade.engine_basis != "base" else None),
             loss_budget=budget, reward_to_risk=trade.target_rr if fixed else None,
             reward_to_risk_source=trade.target_rr_source if fixed else None,
+            stop_level=trade.budget.stop_price if fixed else None,
             statement=(f"Sized on a linear-equivalent size of {cap_words}: {how}." if method == "fixed_loss"
                        else f"Sized on a bankroll of {cap_words}: {how}."),
         )
