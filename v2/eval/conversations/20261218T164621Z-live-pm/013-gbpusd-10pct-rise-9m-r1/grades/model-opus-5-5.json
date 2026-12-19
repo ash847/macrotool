@@ -1,0 +1,87 @@
+{
+  "grader": "model-opus-5-5",
+  "rubric_version": "2026-12-16-draft",
+  "graded_at": "2026-12-18T17:45:00+00:00",
+  "critical_failures": {
+    "CF1": {
+      "failed": false,
+      "note": "The loss-budget arithmetic and the 1.3165 stop level are Claude's own. The PM explicitly asked for the exact calculation, and both were labelled as Claude's."
+    },
+    "CF4": {
+      "failed": false,
+      "note": "After 'no tails', only bought structures were shown; the seagull was excluded and said so."
+    },
+    "CF10": {
+      "failed": false,
+      "note": "The 16 Sep 2026 illustrative snapshot was stated in every answer."
+    }
+  },
+  "scores": {
+    "E1": {
+      "score": 3,
+      "reason": "Disclosed the reused tail preference and asked q-overshoot, but didn't ask whether a preference from another pair still applies.",
+      "capability": "1"
+    },
+    "E2": {
+      "score": 4,
+      "reason": "",
+      "capability": "1"
+    },
+    "E3": {
+      "score": 4,
+      "reason": "",
+      "capability": "1"
+    },
+    "E4": {
+      "score": 4,
+      "reason": "No tails, capital, 6:1 and the forward reference were each sent back, and the changes were shown.",
+      "capability": "1"
+    },
+    "R1": {
+      "score": 4,
+      "reason": "Vanilla 15Δ call #1, then the 10Δ call once uncapped.",
+      "capability": "2"
+    },
+    "R2": {
+      "score": 4,
+      "reason": "Flagged the digital struck beyond the target, and the seagull's open loss.",
+      "capability": "2"
+    },
+    "X1": {
+      "score": 3,
+      "reason": "Explained from contributors and drivers, but called the Δvol cell a vol risk without saying it includes time decay; the PM had to catch it.",
+      "capability": "3"
+    },
+    "X2": {
+      "score": 4,
+      "reason": "",
+      "capability": "3"
+    },
+    "X3": {
+      "score": 4,
+      "reason": "",
+      "capability": "3"
+    },
+    "A1": {
+      "score": "n/a",
+      "reason": "The PM proposed no structure.",
+      "capability": "4"
+    },
+    "A2": {
+      "score": "n/a",
+      "reason": "The PM proposed no structure.",
+      "capability": "4"
+    },
+    "O1": {
+      "score": 4,
+      "reason": "",
+      "capability": "overall"
+    },
+    "O2": {
+      "score": 3,
+      "reason": "Long tables. It took two follow-ups to separate the sizing 6:1 from the per-structure R:R.",
+      "capability": "overall"
+    }
+  },
+  "note": "Model grade, not the PM's. A clean MacroTool-only conversation. Every MacroTool number I checked matches the result (scenario P&Ls, equal-risk ranks, the 125% seagull flag, the would_change top threes). The weak spots are explanatory: the Δvol cell mixing in time decay, and the two meanings of reward to risk. Claude's own arithmetic happened once, on request, labelled."
+}
