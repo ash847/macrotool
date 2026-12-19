@@ -47,6 +47,8 @@ def price_linear_scenarios(
     """
     entry_fwd: float = trade_inputs["forward"]
     r_d: float = trade_inputs["r_d"]
+    entry_spot: float = trade_inputs["spot"]
+    quote_basis = trade_inputs.get("pnl_basis", "base") == "quote"
     direction = 1.0 if is_call else -1.0
     max_loss_pct = (max_loss_ccy / notional) if (max_loss_ccy is not None and notional > 0) else None
 
@@ -57,7 +59,9 @@ def price_linear_scenarios(
         scenario_fwd: float = d["scenario_fwd"]
         tau: float = d["remaining_time"]
         pv = math.exp(-r_d * tau)
-        raw_pnl_pct = direction * ((scenario_fwd - entry_fwd) / scenario_spot) * pv
+        # P&L in base ccy converts at the prevailing spot; in quote ccy it stays quote, counted at entry
+        # spot (analytics/pnl_currency.py).
+        raw_pnl_pct = direction * ((scenario_fwd - entry_fwd) / (entry_spot if quote_basis else scenario_spot)) * pv
         pnl_pct = max(raw_pnl_pct, -max_loss_pct) if max_loss_pct is not None else raw_pnl_pct
         price_pct = pnl_pct
         pnl_ccy = pnl_pct * notional
@@ -118,6 +122,7 @@ def price_scenarios(
     r_f: float = trade_inputs["r_f"]
     entry_premium_pct: float = variant.net_premium_pct
     notional: float | None = variant.structure_notional   # may be None
+    quote_basis = trade_inputs.get("pnl_basis", "base") == "quote"
 
     results = []
     for sc in scenarios:
@@ -158,7 +163,9 @@ def price_scenarios(
         # Convert the quote-ccy option MtM to base ccy at the PREVAILING spot at
         # this checkpoint (matches the delta-1/NDF settlement convention). The
         # premium leg stays normalised to entry spot — it is an inception cashflow.
-        price_pct = raw / scenario_spot
+        # P&L counted in the quote ccy (pnl_basis "quote") keeps the quote MtM and expresses it at entry
+        # spot instead, so every % stays a fraction of base notional (analytics/pnl_currency.py).
+        price_pct = raw / (entry_spot if quote_basis else scenario_spot)
         pnl_pct = price_pct - entry_premium_pct
         price_ccy = (price_pct * notional) if notional is not None else None
         pnl_ccy = (pnl_pct * notional) if notional is not None else None
@@ -282,6 +289,12 @@ def _value_variant(
             spread = put_mtm(sspot, K[0], tau, leg_vol(K[0]), r_d, r_f) - put_mtm(sspot, K[1], tau, leg_vol(K[1]), r_d, r_f)
             wing = call_mtm(sspot, K[2], tau, leg_vol(K[2]), r_d, r_f)
         return spread - wing_ratio * wing
+
+    if structure_id == "european_digital" and getattr(variant, "payout_ccy", "base") == "quote":
+        # Quote-ccy cash-or-nothing paying K per unit base notional (a quote notional of N·K).
+        if is_call:
+            return K[0] * digital_call_mtm(sspot, K[0], tau, svol, r_d, r_f, payout=1.0)
+        return K[0] * digital_put_mtm(sspot, K[0], tau, svol, r_d, r_f, payout=1.0)
 
     if structure_id == "european_digital":
         # Base-ccy (USD) cash-or-nothing: pays a fixed 1 unit of base ccy if ITM.

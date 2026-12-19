@@ -44,7 +44,7 @@ from analytics.construction_risk import declared_additional_loss, leg_risk, pass
 from analytics.expiry_breakeven import variant_terms
 from analytics.trade_economics import TradeEconomics, compute_trade_economics
 from analytics.sizing_trace import SizingTrace, distribution_fingerprint
-from analytics.strike_resolver import otm_call_strike, otm_put_strike
+from analytics.strike_resolver import otm_call_strike, otm_put_strike, strike_from_delta
 from pricing.black_scholes import black76_call, black76_put, call_mtm, call_value, put_mtm, put_value
 from pricing.digital import SmileArbitrageError, digital_call, digital_put
 from pricing.digital_rko import digital_rko_call, digital_rko_put
@@ -65,11 +65,14 @@ class _VolModel:
     ``vol_at_strike``.
     """
 
-    def __init__(self, flat_vol, smile=None, F=None, horizon_days=None):
+    def __init__(self, flat_vol, smile=None, F=None, horizon_days=None, premium_adjusted=None):
         self._flat = flat_vol
         self._smile = smile
         self._F = F
         self._h = horizon_days
+        # The pair's delta convention travels with its surface (the broker quotes are in it).
+        self.premium_adjusted = (bool(getattr(smile, "premium_adjusted", False))
+                                 if premium_adjusted is None else premium_adjusted)
 
     @property
     def surface(self):
@@ -91,8 +94,7 @@ class _VolModel:
         if atmf:
             return self._F, self.at_strike(self._F)
         vol = self.at_delta(delta, is_call)
-        resolve = otm_call_strike if is_call else otm_put_strike
-        return resolve(self._F, vol, T, delta), vol
+        return strike_from_delta(self._F, vol, T, delta, is_call, premium_adjusted=self.premium_adjusted), vol
 
 _VARIANTS_PATH = Path(__file__).parent.parent / "knowledge" / "defaults" / "structure_variants.json"
 
@@ -135,6 +137,8 @@ class PricedVariant:
                                                # on such rows max_loss_ccy < loss_budget
     kelly_fraction: float | None = None        # full-Kelly fraction x* = notional/W (per structure);
                                                # populated only under Kelly sizing. Notional = λ·x*·W.
+    payout_ccy: str = field(default="base", kw_only=True)  # european_digital: "base" pays 1 base unit
+                                               # per unit notional; "quote" pays K quote units (N·K quote)
 
 
 def price_variants(
@@ -227,22 +231,32 @@ def price_variants(
     # existing caller is byte-for-byte unchanged.
     from analytics.expiry_breakeven import expiry_breakevens, variant_terms
 
+    quote_basis = getattr(ms, "pnl_basis", "base") == "quote"
     for variant in result:
         if variant.product_price is not None:
-            # Migrated entry metrics are authoritative; do not calculate twice.
+            # Migrated entry metrics are authoritative (and already on ms.pnl_basis); do not calculate twice.
             continue
+        if quote_basis and target is not None and variant.payoff_at_target_pct is not None:
+            # P&L counted in the quote ccy: the expiry payoff at the target is counted at target/spot
+            # (analytics/pnl_currency.py); the premium, paid at spot, is unchanged.
+            from analytics.pnl_currency import convert_value
+            variant.payoff_at_target_pct = convert_value(variant.payoff_at_target_pct, target, spot, "base", "quote")
+            variant.rr_at_target = net_rr_at_target(variant.payoff_at_target_pct, variant.net_premium_pct,
+                                                    variant.is_zero_cost)
         terms = (variant.resolved_contract.expiry_terms if variant.resolved_contract is not None
                  else variant_terms(structure_id, variant.strikes, is_call, variant.wing_ratio))
         variant.breakevens, variant.breakeven_has_zero_region = expiry_breakevens(
             terms, variant.net_premium_pct,
             barrier=variant.barrier if structure_id == "european_rko" else None,
             is_call=is_call, digital=structure_id == "european_digital",
+            digital_payout=variant.payout_ccy, quote_spot=spot if quote_basis else None,
         )
         roots = variant.breakevens
         variant.breakeven = roots[0] if roots is not None and len(roots) == 1 and not variant.breakeven_has_zero_region else None
 
     if sizing_spec is not None and sizing_spec.method == "kelly" and sizing_spec.has_distribution():
-        _size_variants_kelly(result, structure_id, is_call, spot, r_f, T, sizing_spec, linear_notional)
+        _size_variants_kelly(result, structure_id, is_call, spot, r_f, T, sizing_spec, linear_notional,
+                             r_d=r_d, pnl_basis=getattr(ms, "pnl_basis", "base"))
     elif loss_budget is not None and loss_budget > 0:
         for pv in result:
             _size_variant(pv, loss_budget, linear_notional)
@@ -351,28 +365,39 @@ def _size_variants_kelly(
     T: float,
     sizing_spec: "SizingSpec",
     linear_notional: float,
+    *,
+    r_d: float | None = None,
+    pnl_basis: str = "base",
 ) -> None:
     """Kelly sizing: N = min(λ · x* · W, cap) per variant, x* from the PM distribution.
 
     Per-notional P&L `π(S) = DF_f·payoff(S) − net_premium` is integrated against the
     distribution; the payoff comes from the engine-layer bridge. Unsupported families
-    (bridge raises) are left unsized rather than crashing the run."""
+    (bridge raises) are left unsized rather than crashing the run.
+
+    With P&L counted in the quote ccy (``pnl_basis="quote"``) the growth is measured in quote
+    currency: `π(S) = DF_d·payoff(S)·S/spot − net_premium` (the base payoff is worth S quote units per
+    base unit at expiry, discounted at the quote rate), so W and the log-utility are in quote terms."""
     import numpy as np
     from analytics.payoffs import base_ccy_payoff_for_trade_rec
     from analytics.sizing import kelly_fraction_per_notional, per_notional_pnl
 
     probs = np.asarray(sizing_spec.kelly_probs, dtype=float)
     bins = np.asarray(sizing_spec.kelly_bins, dtype=float)
-    df_f = math.exp(-r_f * T)
+    quote_basis = pnl_basis == "quote"
+    if quote_basis and r_d is None:
+        raise ValueError("quote-ccy Kelly needs the quote rate r_d")
+    df = math.exp(-(r_d if quote_basis else r_f) * T)
+    to_basis = (bins / spot) if quote_basis else 1.0
     cap = 10.0 * linear_notional
     for pv in result:
         try:
             payoff = base_ccy_payoff_for_trade_rec(
                 structure_id, strikes=pv.strikes, barrier=pv.barrier,
                 is_call=is_call, entry_spot=spot, wing_ratio=pv.wing_ratio,
-                resolved_contract=pv.resolved_contract,
+                resolved_contract=pv.resolved_contract, payout_ccy=pv.payout_ccy,
             )
-            pnl = per_notional_pnl(payoff(bins), pv.net_premium_pct, discount_factor=df_f)
+            pnl = per_notional_pnl(payoff(bins) * to_basis, pv.net_premium_pct, discount_factor=df)
             x_star = kelly_fraction_per_notional(probs, pnl)
             pv.kelly_fraction = x_star
             n = min(sizing_spec.kelly_lambda * x_star * sizing_spec.bankroll, cap)
@@ -956,6 +981,12 @@ def _digital(
     result = []
     vol_fn = vm.at_strike if vm.surface is not None else None
 
+    def premium_quote_payout(K: float) -> float:
+        """Quote-ccy cash-or-nothing: premium per unit of QUOTE payout (the quote-cash digital itself)."""
+        if is_call:
+            return digital_call(spot, K, T, vol, r_d, r_f, payout=1.0, vol_fn=vol_fn)
+        return digital_put(spot, K, T, vol, r_d, r_f, payout=1.0, vol_fn=vol_fn)
+
     def premium_usd(K: float) -> float:
         """Base-ccy (USD) cash-or-nothing premium as a fraction of base notional."""
         sig = vol_fn(K) if vol_fn is not None else vol
@@ -968,19 +999,23 @@ def _digital(
         return aon / spot
 
     for v in variants:
+        # A digital paying the QUOTE ccy is a different product: K quote units per unit base notional
+        # (a quote payout of N·K). Its premium, as a fraction of base notional, is K·digital(K)/spot.
+        quote_pays = v.get("payout_ccy", "base") == "quote"
         if "strike" in v:
             # A strike the PM named: price it as given (no solve).
             K = float(v["strike"])
             try:
-                prem_pct = premium_usd(K)
+                prem_pct = K * premium_quote_payout(K) / spot if quote_pays else premium_usd(K)
             except SmileArbitrageError as e:
                 if warnings is not None:
                     warnings.append(f"variant '{v['label']}' not priced — {e}")
                 continue
-            result.append(_digital_variant(v["label"], K, prem_pct, target, is_call))
+            result.append(_digital_variant(v["label"], K, prem_pct, target, is_call,
+                                           payout_ccy="quote" if quote_pays else "base"))
             continue
 
-        tgt_pct = v["target_prem_pct"]  # target premium, base-ccy fraction of notional
+        tgt_pct = v["target_prem_pct"]  # target premium, a fraction of the payout (in its own currency)
 
         # Bisect for K so the base-ccy premium ≈ tgt_pct. Bracket symmetrically
         # around the FORWARD (the digital's risk-neutral centre), not spot: on a
@@ -995,23 +1030,32 @@ def _digital(
         # Smile arbitrage anywhere across the strike search makes the digital
         # unreliable — drop the variant rather than emit a bogus mark.
         try:
-            K = _bisect_digital_usd(premium_usd, K_lo, K_hi, tgt_pct, is_call)
-            prem_pct = premium_usd(K)
+            if quote_pays:
+                K = _bisect_digital_usd(premium_quote_payout, K_lo, K_hi, tgt_pct, is_call)
+                prem_pct = K * premium_quote_payout(K) / spot
+            else:
+                K = _bisect_digital_usd(premium_usd, K_lo, K_hi, tgt_pct, is_call)
+                prem_pct = premium_usd(K)
         except SmileArbitrageError as e:
             if warnings is not None:
                 warnings.append(f"variant '{v['label']}' not priced — {e}")
             continue
 
-        result.append(_digital_variant(v["label"], K, prem_pct, target, is_call))
+        result.append(_digital_variant(v["label"], K, prem_pct, target, is_call,
+                                       payout_ccy="quote" if quote_pays else "base"))
     return result
 
 
-def _digital_variant(label, K, prem_pct, target, is_call) -> PricedVariant:
+def _digital_variant(label, K, prem_pct, target, is_call, payout_ccy="base") -> PricedVariant:
     payoff_pct, rr = None, None
     if target is not None:
         itm = (target > K) if is_call else (target < K)
-        # Fixed base-ccy payout → payoff at target is exactly 100% in the money, else 0.
-        payoff_pct = 1.0 if itm else 0.0
+        # Fixed base-ccy payout → payoff at target is exactly 100% in the money, else 0. A quote-ccy
+        # payout of K per unit notional is worth K/target base units at the target.
+        if payout_ccy == "quote":
+            payoff_pct = K / target if itm else 0.0
+        else:
+            payoff_pct = 1.0 if itm else 0.0
         rr = net_rr_at_target(payoff_pct, prem_pct)
     return PricedVariant(
         variant_label=label,
@@ -1024,6 +1068,7 @@ def _digital_variant(label, K, prem_pct, target, is_call) -> PricedVariant:
         max_loss_pct=prem_pct,
         wing_ratio=None,
         is_zero_cost=False,
+        payout_ccy=payout_ccy,
     )
 
 

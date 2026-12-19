@@ -181,8 +181,12 @@ def payoff_profile(
     is_call: bool,
     strikes: list[float] | None = None,
     barrier: float | None = None,
+    payout_ccy: str = "base",
 ) -> PayoffProfile | None:
     """Compute the terminal payoff profile for one priced structure.
+
+    ``payout_ccy`` (european_digital only): "base" pays a fixed base-ccy amount, "quote" a fixed
+    quote-ccy amount (the notional converted at the strike).
 
     ``legs`` are (signed_notional, strike, is_call) tuples for vanilla-leg families.
     Binary / barrier families branch on ``structure_id`` and use ``strikes`` + ``barrier``.
@@ -200,7 +204,9 @@ def payoff_profile(
         return PayoffProfile(
             value_region=f"if spot finishes {side} {_fmt(k)} at expiry",
             breakevens=(),
-            max_payoff_where="a fixed base-ccy payout (100% of notional at target)",
+            max_payoff_where=("a fixed quote-ccy payout (the notional at the strike), the same amount wherever "
+                              "spot finishes in the money" if payout_ccy == "quote"
+                              else "a fixed base-ccy payout (100% of notional at target)"),
             tail="capped",
             tail_where=None,
             product_nature="path_dependent" if structure_id == "european_digital_rko" else "binary_expiry",

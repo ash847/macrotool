@@ -221,9 +221,11 @@ class TestDeltaSpread:
 
     def test_delta_outputs_are_consistent_with_strikes(self, brl):
         result = price_delta_spread(-0.25, -0.10, brl, horizon_days=91)
-        # Call delta + |put delta| should equal 1
-        assert abs(result.long_leg.call_delta + abs(result.long_leg.put_delta) - 1.0) < 1e-10
-        assert abs(result.short_leg.call_delta + abs(result.short_leg.put_delta) - 1.0) < 1e-10
+        # USDBRL deltas include the premium, so call delta + |put delta| = K/F (it is 1 without the premium).
+        F = result.forward
+        for leg in (result.long_leg, result.short_leg):
+            assert abs(leg.call_delta + abs(leg.put_delta) - leg.strike / F) < 1e-10
+        assert abs(result.long_leg.put_delta + 0.25) < 1e-9 and abs(result.short_leg.put_delta + 0.10) < 1e-9
 
     def test_specific_example_40d_20d_put_4m(self, brl):
         # The motivating example from the design discussion

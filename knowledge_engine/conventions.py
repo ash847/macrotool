@@ -33,7 +33,7 @@ def resolve(pair: str) -> ResolvedConventions:
         fixing_time_london  = ndf.get("fixing_time_london")
         fixing_lag_days     = ndf["fixing_lag_days"]
         settlement_days     = ndf["settlement_days_after_fixing"]
-    else:  # Deliverable
+    else:  # Deliverable, or Cash-settled (crypto: the "deliverable" block names the settlement currency)
         deliv               = raw["deliverable"]
         settlement_currency = deliv["settlement_currency"]
         fixing_source       = None
@@ -82,6 +82,8 @@ def format_for_context(conventions: ResolvedConventions) -> str:
         if conventions.fixing_lag_days is not None:
             lines.append(f"  Fixing lag: {conventions.fixing_lag_days} business day(s)")
         lines.append(f"  Settlement: T+{conventions.settlement_days} after fixing")
+    elif conventions.instrument_type == "Cash-settled":
+        lines.append(f"  Settlement: T+{conventions.settlement_days} (cash-settled in {conventions.settlement_currency})")
     else:
         lines.append(f"  Settlement: T+{conventions.settlement_days} (physical delivery)")
 

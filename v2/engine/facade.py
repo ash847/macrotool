@@ -52,10 +52,13 @@ from v2.contracts.tools import (
     ScenarioSet,
     SizingBasis,
 )
+from analytics.pnl_currency import notional_unit, unit_amount
+from analytics.product_model import net_rr_at_target
 from v2.engine.market import MarketData, engine_version
 from v2.engine.structures import ReadStructure, StructureNotSupported, engine_family, public_family, read_structure
 
-DEFAULT_CAPITAL = 100_000_000.0  # base-ccy units; sizing is linear in capital, so rankings do not depend on it
+DEFAULT_CAPITAL = 100_000_000.0  # base-ccy units unless the pair's facts set default_capital (BTCUSD: USD 100m);
+                                 # sizing is linear in capital, so rankings do not depend on it
 
 
 # How many vanillas compare_structures shows as the plain benchmark (best first). Every other family shows
@@ -98,6 +101,20 @@ class ResolvedTrade:
     market_fields: dict
     assumptions: list[Assumption] = field(default_factory=list)
     notices: list[Notice] = field(default_factory=list)
+    # Currencies (analytics/pnl_currency.py). The engine ranks and sizes with P&L counted in
+    # ``engine_basis`` (the pair's P&L currency); amounts are shown in ``report_ccy``.
+    report_ccy: str = ""
+    report_basis: str = "base"
+    engine_basis: str = "base"
+    capital_report: float = 0.0   # the capital in report_ccy (converted at spot)
+
+    @property
+    def spot(self) -> float:
+        return self.setup.market_state.spot
+
+    @property
+    def quote_ccy(self) -> str:
+        return self.pair[3:6]
 
     @property
     def is_call(self) -> bool:
@@ -187,12 +204,14 @@ def daily_pnl_vol_per_unit(snapshot_id: str, trade: "ResolvedTrade", family: str
     if pkg is None or not pkg.features:
         return None
     ms, surface = trade.setup.market_state, trade.setup.surface
-    key = (snapshot_id, trade.pair, ms.spot, ms.vol, ms.T, ms.r_d, ms.r_f, surface is not None, pkg)
+    basis = trade.report_basis   # measured in the currency it is shown in
+    key = (snapshot_id, trade.pair, ms.spot, ms.vol, ms.T, ms.r_d, ms.r_f, surface is not None, pkg, basis)
     with _DAILY_VOL_LOCK:
         if key in _DAILY_VOL_CACHE:
             _DAILY_VOL_CACHE.move_to_end(key)
             return _DAILY_VOL_CACHE[key]
-    out = package_daily_pnl_vol(pkg, spot=ms.spot, vol=ms.vol, T=ms.T, r_d=ms.r_d, r_f=ms.r_f, surface=surface)
+    out = package_daily_pnl_vol(pkg, spot=ms.spot, vol=ms.vol, T=ms.T, r_d=ms.r_d, r_f=ms.r_f, surface=surface,
+                                pnl_basis=basis)
     with _DAILY_VOL_LOCK:
         _DAILY_VOL_CACHE[key] = out
         while len(_DAILY_VOL_CACHE) > _DAILY_VOL_CACHE_MAX:
@@ -293,10 +312,14 @@ class EngineFacade:
                 statement=f"Linear-equivalent size: {capital:,.0f} {base}{via}, as the PM gave it.",
             ))
         else:
-            capital, capital_source = DEFAULT_CAPITAL, "default"
+            default = _default_capital(view.pair)
+            capital, via = self._in_base(default, view.pair, "CAPITAL_CURRENCY", "capital")
+            capital_source = "default"
+            shown = f"{default.amount:,.0f} {default.currency}" + (
+                f" ({capital:,.0f} {base} at spot)" if default.currency != base else "")
             assumptions.append(Assumption(
                 field="risk.capital", source="default",
-                statement=(f"Linear-equivalent size: {capital:,.0f} {base}, MacroTool's default (the PM has not "
+                statement=(f"Linear-equivalent size: {shown}, MacroTool's default (the PM has not "
                            f"given one; they can change it). "
                            f"Every amount scales with it; the ranking does not."),
             ))
@@ -380,6 +403,12 @@ class EngineFacade:
                                   message=(f"Market data is an illustrative snapshot dated {data_date:%d %b %Y}, used as "
                                            f"today's market; it is not live. Time to expiry counts from today, "
                                            f"{today:%d %b %Y}.")))
+        report_ccy, report_basis, engine_basis = self._currencies(view.pair, inputs.risk.report_currency, ms)
+        if report_basis != "base" or engine_basis != "base":
+            assumptions.append(Assumption(
+                field="risk.report_currency", source=sources.get("risk.report_currency", "default"),
+                statement=_currency_statement(view.pair, report_ccy, report_basis, engine_basis, ms.spot),
+            ))
         return ResolvedTrade(
             inputs=inputs, pair=view.pair, base_ccy=base, trade_view=trade_view, setup=setup,
             capital=capital, capital_source=capital_source, target_rr=target_rr,
@@ -387,7 +416,23 @@ class EngineFacade:
             sizing_spec=sizing_spec,
             kelly_fallback=kelly_fallback, frame=frame, resolved_view=resolved_view,
             market_fields=market_fields, assumptions=assumptions, notices=notices,
+            report_ccy=report_ccy, report_basis=report_basis, engine_basis=engine_basis,
+            capital_report=unit_amount(capital, ms.spot, report_basis),
         )
+
+    @staticmethod
+    def _currencies(pair: str, requested: str | None, ms) -> tuple[str, str, str]:
+        """(report currency, its basis, the engine's P&L basis). Default report currency = the pair's P&L
+        currency (its facts' pnl_currency, else the base)."""
+        from analytics.pnl_currency import basis_of
+
+        engine_basis = getattr(ms, "pnl_basis", "base")
+        default = pair[3:6] if engine_basis == "quote" else pair[:3]
+        ccy = requested or default
+        try:
+            return ccy, basis_of(ccy, pair), engine_basis
+        except ValueError:
+            raise Unsupported("REPORT_CURRENCY", f"Amounts can be shown in {pair[:3]} or {pair[3:6]}, not {ccy}.")
 
     def _in_base(self, money: Money, pair: str, code: str, what: str) -> tuple[float, str]:
         """An amount in the pair's base currency, converted at snapshot spot when the PM gave another
@@ -410,13 +455,15 @@ class EngineFacade:
                                 f"with this market snapshot.")
 
     def sizing_basis(self, trade: ResolvedTrade) -> SizingBasis:
-        base, risk = trade.base_ccy, trade.inputs.risk
-        capital = Money(amount=trade.capital, currency=base)
+        risk = trade.inputs.risk
+        base = trade.report_ccy                      # every amount below is in the report currency
+        capital = Money(amount=trade.capital_report, currency=base)
         given = risk.capital if risk.capital is not None and risk.capital.currency != base else None
         method = "kelly" if trade.sizing_spec is not None else "fixed_loss"
-        budget = (Money(amount=trade.budget.loss_budget, currency=base)
+        # The budget is capital × stop distance, a fraction of capital: it converts at spot like the capital.
+        budget = (Money(amount=unit_amount(trade.budget.loss_budget, trade.spot, trade.report_basis), currency=base)
                   if method == "fixed_loss" and trade.budget is not None else None)
-        cap_words = f"{trade.capital:,.0f} {base}" + (
+        cap_words = f"{trade.capital_report:,.0f} {base}" + (
             f" ({given.amount:,.0f} {given.currency} converted at spot)" if given else "") + (
             " (MacroTool's default; the PM can give their own)" if trade.capital_source == "default" else "")
         if method == "kelly":
@@ -434,6 +481,10 @@ class EngineFacade:
         fixed = method == "fixed_loss" and budget is not None
         return SizingBasis(
             capital=capital, capital_source=trade.capital_source, capital_as_given=given, method=method,
+            report_currency=trade.report_ccy,
+            currency_note=(_currency_statement(trade.pair, trade.report_ccy, trade.report_basis, trade.engine_basis,
+                                               trade.spot)
+                           if trade.report_basis != "base" or trade.engine_basis != "base" else None),
             loss_budget=budget, reward_to_risk=trade.target_rr if fixed else None,
             reward_to_risk_source=trade.target_rr_source if fixed else None,
             statement=(f"Sized on a linear-equivalent size of {cap_words}: {how}." if method == "fixed_loss"
@@ -469,11 +520,14 @@ class EngineFacade:
         except StructureNotSupported as e:
             raise Unsupported(e.code, e.message) from e
         ms, b = trade.setup.market_state, trade.budget
+        notices: list[Notice] = []
+        payout = _payout_currency(trade, spec, read.request.family, notices)
         result = price_request(
             read.request, ms, is_call=trade.is_call, target=trade.setup.target,
             stop_price=b.stop_price if b else None, loss_budget=b.loss_budget if b else None,
             linear_notional=trade.capital, smile=trade.setup.surface, sizing_spec=trade.sizing_spec,
             structure_constraint=trade.inputs.objectives.structure_constraint,
+            payout_ccy="quote" if payout == trade.quote_ccy else None,
         )
         if isinstance(result, PricingUnavailable):
             raise Unsupported(_unavailable_code(result.detail, result.warnings), result.detail)
@@ -482,9 +536,10 @@ class EngineFacade:
 
         variant = result.variant
         assign_variant_tails(read.request.family, variant, trade.is_call, construction=variant_dict(read.request))
-        notices: list[Notice] = []
         from v2.engine import explain
         label = spec.label or explain.named(read.request.family, read.request.canonical)
+        if payout == trade.quote_ccy and not spec.label:
+            label += f" paying {payout}"
         tails = resolved_tail_constraint(trade.inputs.objectives.tail_constraint, trade.direction)
         tail_reason = tail_exclusion_reason(variant, tails, trade.direction)
         if tail_reason:
@@ -857,10 +912,15 @@ class EngineFacade:
         )
 
     def _cell_pnl(self, trade: ResolvedTrade, s: _Scored) -> dict[str, CellPnl]:
+        """Each cell's P&L in the report currency: the mark converts at the cell's own spot, the premium
+        (paid today) at today's spot."""
         out = {}
+        spots = {sc["id"]: sc["derived"]["scenario_spot"] for sc in trade.frame.scenarios}
+        prem, k_ref = s.variant.net_premium_pct, _k_ref(s.variant)
         for cell in s.scenario.score.cells:
-            amount = None if s.notional is None else Money(amount=cell.pnl_pct * s.notional, currency=trade.base_ccy)
-            out[cell.scenario_id] = CellPnl(pct=cell.pnl_pct * 100.0, amount=amount)
+            pnl = _rep_pnl(trade, cell.pnl_pct, prem, spots[cell.scenario_id])
+            amount = None if s.notional is None else _rep_money(trade, pnl, s.notional)
+            out[cell.scenario_id] = CellPnl(pct=_rep_pct(trade, pnl, k_ref), amount=amount)
         return out
 
     def _attribution(self, s: _Scored, cell_ids: dict[str, str] | None = None,
@@ -880,25 +940,34 @@ class EngineFacade:
     def _evidence(self, trade: ResolvedTrade, s: _Scored, stamp: Stamp) -> StructureEvidence:
         from knowledge_engine.payoff_profile import payoff_profile, render_payoff
 
-        v, n, base = s.variant, s.notional, trade.base_ccy
-        legs = _legs(s, trade.is_call, trade.setup.market_state, base)
+        v, n = s.variant, s.notional
+        legs = _legs(s, trade)
+        k_ref = _k_ref(v)
 
         def money(pct_fraction):
-            return None if (n is None or pct_fraction is None) else Money(amount=pct_fraction * n, currency=base)
+            """An amount in the report currency from a fraction already on the report basis."""
+            return None if (n is None or pct_fraction is None) else _rep_money(trade, pct_fraction, n)
+
+        target = trade.setup.target
+        payoff = (None if v.payoff_at_target_pct is None or target is None
+                  else _rep_value(trade, v.payoff_at_target_pct, target))
+        econ_pnl = getattr(v.economics, "target_net_pnl_pct", None)
+        target_pnl = (None if econ_pnl is None or target is None
+                      else _rep_pnl(trade, econ_pnl, v.net_premium_pct, target))
 
         profile = payoff_profile(
             s.family,
             [(l.ratio if l.side == "long" else -l.ratio, l.strike, l.option_type.endswith("call"))
              for l in legs if l.strike is not None and not l.option_type.startswith("digital")],
             net_premium_pct=v.net_premium_pct, is_zero_cost=v.is_zero_cost, is_call=trade.is_call,
-            strikes=list(v.strikes), barrier=v.barrier,
+            strikes=list(v.strikes), barrier=v.barrier, payout_ccy=v.payout_ccy,
         )
         econ = v.economics
         status = getattr(econ, "contractual_loss_status", "unknown")
         bound = getattr(econ, "contractual_max_loss_pct", None)
         if status == "unknown" and (v.lower_spot_tail or v.higher_spot_tail):
             status = "unbounded"   # an open tail (read from the legs) means the loss has no contractual limit
-        breakevens = tuple(v.breakevens) if v.breakevens else ((v.breakeven,) if v.breakeven is not None else ())
+        breakevens = _report_breakevens(trade, s)
         evidence_id = "ev-" + _digest(stamp.pricing_key, self.bundle.version, engine_version(), s.origin,
                                       s.family, s.label, list(v.strikes), v.barrier, n)[:12]
         return StructureEvidence(
@@ -908,20 +977,26 @@ class EngineFacade:
             family_name=(" ".join(tidy_label(s.label).split()[:2]) if s.family == "ratio_spread"
                          else _family_name(s.family)),   # "1x3 spread", whichever route named it
             label=tidy_label(s.label), legs=legs, barrier=v.barrier,
-            premium=money(v.net_premium_pct), premium_pct=v.net_premium_pct * 100.0,
+            premium=money(v.net_premium_pct), premium_pct=_rep_pct(trade, v.net_premium_pct, k_ref),
             quoted_premium_pct=s.spec.quoted_premium_pct if s.spec else None,
             is_zero_cost=v.is_zero_cost,
-            notional=None if n is None else Money(amount=n, currency=base),
+            notional=None if n is None else Money(amount=n * notional_unit(k_ref, trade.report_basis),
+                                                  currency=trade.report_ccy),
+            currency_note=_structure_currency_note(trade, s, legs),
+            payout_currency=((trade.quote_ccy if v.payout_ccy == "quote" else trade.base_ccy)
+                             if s.family == "european_digital" else None),
             notional_basis=s.notional_basis,
             sizing_note=_sizing_note(s, trade),
             kelly_f_star=v.kelly_fraction,
             kelly_risk_pct=None if v.kelly_fraction is None else v.kelly_fraction * v.max_loss_pct * 100.0,
             payoff_summary=(render_payoff(profile, indent="").removeprefix("PAYOFF: ")
+                            .replace("quote-ccy", trade.quote_ccy).replace("base-ccy", trade.base_ccy)
                             if profile is not None else "Payoff geometry unavailable for this structure."),
             breakevens=breakevens,
-            payoff_at_target_pct=_pct(v.payoff_at_target_pct),
-            target_pnl=money(getattr(econ, "target_net_pnl_pct", None)),
-            rr_at_target=v.rr_at_target,
+            payoff_at_target_pct=None if payoff is None else _rep_pct(trade, payoff, k_ref),
+            target_pnl=money(target_pnl),
+            rr_at_target=(v.rr_at_target if trade.report_basis == trade.engine_basis or payoff is None
+                          else net_rr_at_target(payoff, v.net_premium_pct, v.is_zero_cost)),
             max_loss=money(bound) if status == "bounded" and bound is not None and math.isfinite(bound) else None,
             max_loss_basis="contractual" if status == "bounded" and bound is not None else (
                 "unbounded" if status == "unbounded" else "unknown"),
@@ -934,13 +1009,13 @@ class EngineFacade:
         d = daily_pnl_vol_per_unit(self.market.ref.snapshot_id, trade, s.family, s.variant)
         if d is None:
             return None
-        n, base = s.notional, trade.base_ccy
+        n, k_ref = s.notional, _k_ref(s.variant)
         peak_days = max(d.profile, key=lambda p: p[1])[0]
         return DailyPnlVol(
-            pct=d.daily_vol_pct * 100.0,
-            amount=None if n is None else Money(amount=d.daily_vol_pct * n, currency=base),
-            peak_pct=d.peak_daily_vol_pct * 100.0,
-            peak=None if n is None else Money(amount=d.peak_daily_vol_pct * n, currency=base),
+            pct=_rep_pct(trade, d.daily_vol_pct, k_ref),
+            amount=None if n is None else _rep_money(trade, d.daily_vol_pct, n),
+            peak_pct=_rep_pct(trade, d.peak_daily_vol_pct, k_ref),
+            peak=None if n is None else _rep_money(trade, d.peak_daily_vol_pct, n),
             peak_business_days_to_expiry=peak_days, business_days=d.n_business_days, basis=DAILY_VOL_BASIS,
         )
 
@@ -1225,10 +1300,14 @@ _GATE_TEXT = {
 
 
 def _notional(variant, spec: StructureSpec | None, trade: ResolvedTrade) -> tuple[float | None, str]:
+    """The structure's BASE notional. A quote-currency notional is the 1x leg's and converts at its strike."""
     if spec is not None and spec.notional is not None:
-        if spec.notional.currency != trade.base_ccy:
-            raise Unsupported("NOTIONAL_CURRENCY", f"Give the notional in {trade.base_ccy}, the pair's base currency.")
-        return spec.notional.amount, "fixed_by_request"
+        if spec.notional.currency == trade.base_ccy:
+            return spec.notional.amount, "fixed_by_request"
+        if spec.notional.currency == trade.quote_ccy:
+            return spec.notional.amount / _k_ref(variant), "fixed_by_request"
+        raise Unsupported("NOTIONAL_CURRENCY",
+                          f"Give the notional in {trade.base_ccy} or {trade.quote_ccy}, the pair's currencies.")
     n = variant.structure_notional
     if n is None:
         return None, "unsized"
@@ -1238,18 +1317,24 @@ def _notional(variant, spec: StructureSpec | None, trade: ResolvedTrade) -> tupl
 
 
 def _sizing_note(s: _Scored, trade: ResolvedTrade) -> str:
-    base = trade.base_ccy
+    ccy, cap = trade.report_ccy, trade.capital_report
+    given = s.spec.notional if (s.spec is not None and s.spec.notional is not None) else None
+    as_given = "Notional as given in the request."
+    if given is not None and given.currency == trade.quote_ccy:
+        as_given = (f"Notional as given: {given.amount:,.0f} {given.currency} on the 1x leg, i.e. "
+                    f"{s.notional:,.0f} {trade.base_ccy} at its strike {_k_ref(s.variant):g}.")
+    budget = (unit_amount(trade.budget.loss_budget, trade.spot, trade.report_basis) if trade.budget else None)
     note = {
-        "fixed_by_request": "Notional as given in the request.",
+        "fixed_by_request": as_given,
         "unsized": "Not sized: a target away from the forward is needed to set a loss budget.",
-        "capped": (f"Notional held at the 10× capital cap ({10 * trade.capital:,.0f} {base}): a structure that "
-                   "collects premium is always sized there, so its loss can exceed the budget (see sizing_flag)."
+        "capped": (f"Notional held at the 10× capital cap ({10 * cap:,.0f} {ccy}): a structure that collects "
+                   "premium is always sized there, so its loss can exceed the budget (see sizing_flag)."
                    if (s.variant.net_premium_pct or 0.0) < 0 else
-                   f"Notional capped at 10× capital ({10 * trade.capital:,.0f} {base}); "
+                   f"Notional capped at 10× capital ({10 * cap:,.0f} {ccy}); "
                    "its modelled loss at the stop is below the budget."),
         "kelly": f"Fractional Kelly: λ = {trade.inputs.risk.kelly_lambda:g} of the growth-optimal size "
-                 f"on the stated distribution, capital {trade.capital:,.0f} {base}.",
-        "fixed_loss": (f"Sized so the modelled loss at the stop is {trade.budget.loss_budget:,.0f} {base}. "
+                 f"on the stated distribution, capital {cap:,.0f} {ccy}.",
+        "fixed_loss": (f"Sized so the modelled loss at the stop is {budget:,.0f} {ccy}. "
                        "The stop is modelled, not a guaranteed maximum loss.") if trade.budget else "Fixed loss.",
     }[s.notional_basis]
     if trade.kelly_fallback:
@@ -1257,20 +1342,34 @@ def _sizing_note(s: _Scored, trade: ResolvedTrade) -> str:
     return note
 
 
-def _legs(s: _Scored, is_call: bool, ms, base: str) -> tuple[PricedLeg, ...]:
-    """Each leg as the PM would see it on a ticket: strike, vol, delta and its part of the premium.
+def _legs(s: _Scored, trade: ResolvedTrade) -> tuple[PricedLeg, ...]:
+    """Each leg as the PM would see it on a ticket: strike, vol, delta, notional and its part of the premium.
 
     Leg premium = signed notional × Black-76 unit premium ÷ spot, the same base-currency basis as the
-    structure's premium (see CLAUDE.md "Premium basis"), so the legs add up to the net premium. Delta is
-    the forward delta of one unit at the leg's smile vol, unsigned in delta points, as a desk quotes it."""
-    from pricing.black_scholes import strike_to_delta
+    structure's premium (see CLAUDE.md "Premium basis"), so the legs add up to the net premium; shown as a
+    % of the structure's notional in the report currency. A leg's quote notional converts at its own strike.
+    Delta is the forward delta of one unit at the leg's smile vol, unsigned in delta points, in the pair's
+    convention (premium-adjusted where the premium is paid in the base currency), as a desk quotes it."""
+    from analytics.strike_resolver import delta_at_strike
 
+    is_call, ms = trade.is_call, trade.setup.market_state
     v, roles, n = s.variant, s.roles, s.notional
+    k_ref = _k_ref(v)
     priced = getattr(s.legs_struct, "priced_legs", None) or []
     req_legs = s.read.request.legs if s.read else ()
 
-    def money(pct):
-        return None if (n is None or pct is None) else Money(amount=pct / 100.0 * n, currency=base)
+    def money(base_pct):
+        """Premium (paid at spot) given in % of base notional → amount in the report currency."""
+        return None if (n is None or base_pct is None) else _rep_money(trade, base_pct / 100.0, n)
+
+    def shown_pct(base_pct):
+        return None if base_pct is None else _rep_pct(trade, base_pct / 100.0, k_ref)
+
+    def leg_notional(qty, strike):
+        if n is None:
+            return None
+        return Money(amount=n * abs(qty) * notional_unit(strike if strike else k_ref, trade.report_basis),
+                     currency=trade.report_ccy)
 
     out = []
     if priced:
@@ -1283,14 +1382,15 @@ def _legs(s: _Scored, is_call: bool, ms, base: str) -> tuple[PricedLeg, ...]:
                 read_as += " (wing ratio solved)"
             delta = None
             if not digital and pl.vol and ms.T > 0:
-                call_d, put_d = strike_to_delta(pl.strike, ms.fwd, ms.T, pl.vol)
-                delta = abs(call_d if right == "call" else put_d) * 100.0
+                delta = delta_at_strike(pl.strike, ms.fwd, ms.T, pl.vol, right == "call",
+                                        premium_adjusted=bool(getattr(ms.surface, "premium_adjusted", False))) * 100.0
             prem_pct = pl.notional * pl.unit_premium / ms.spot * 100.0
             out.append(PricedLeg(
                 role=role, side="long" if pl.notional > 0 else "short", ratio=abs(pl.notional),
                 option_type=f"digital_{right}" if digital else right, strike=pl.strike,
                 vol_pct=None if pl.vol is None else pl.vol * 100.0, delta=delta,
-                premium_pct=prem_pct, premium=money(prem_pct), read_as=read_as,
+                notional=leg_notional(pl.notional, pl.strike),
+                premium_pct=shown_pct(prem_pct), premium=money(prem_pct), read_as=read_as,
             ))
         return tuple(out)
     # Wrapped families (digital, European RKO): legs from the priced strikes. A digital is one leg, so its
@@ -1302,7 +1402,8 @@ def _legs(s: _Scored, is_call: bool, ms, base: str) -> tuple[PricedLeg, ...]:
         out.append(PricedLeg(
             role=roles[0] if roles else "strike", side="long", ratio=1.0,
             option_type=f"digital_{right}" if digital else right,
-            strike=k, vol_pct=None, delta=None, premium_pct=prem_pct, premium=money(prem_pct),
+            strike=k, vol_pct=None, delta=None, notional=leg_notional(1.0, k),
+            premium_pct=shown_pct(prem_pct), premium=money(prem_pct),
             read_as=s.read_as[0] if s.read_as else "engine construction",
         ))
     return tuple(out)
@@ -1341,3 +1442,127 @@ def _dedupe(scored: list[_Scored]) -> list[_Scored]:
         seen.add(key)
         out.append(s)
     return out
+
+
+# ------------------------------------------------------------------ currencies
+#
+# The engine counts P&L in the pair's P&L currency (trade.engine_basis); results show amounts in the report
+# currency (trade.report_basis). The maths is analytics/pnl_currency.py: premiums are paid today and convert
+# at spot, payoffs and marks at the spot level where they are paid, notionals at the strike.
+
+
+def _default_capital(pair: str) -> Money:
+    from knowledge_engine.loader import load_convention_facts
+
+    try:
+        d = load_convention_facts(pair).get("default_capital")
+    except Exception:  # noqa: BLE001 - no facts: the house default
+        d = None
+    if d:
+        return Money(amount=float(d["amount"]), currency=d["currency"])
+    return Money(amount=DEFAULT_CAPITAL, currency=pair[:3])
+
+
+def _k_ref(variant) -> float:
+    """The strike a quote notional converts at: the structure's first (1x, long) leg."""
+    return float(variant.strikes[0]) if getattr(variant, "strikes", None) else 1.0
+
+
+def _rep_value(trade: ResolvedTrade, pct: float, level: float) -> float:
+    from analytics.pnl_currency import convert_value
+    return convert_value(pct, level, trade.spot, trade.engine_basis, trade.report_basis)
+
+
+def _rep_pnl(trade: ResolvedTrade, pnl: float, premium: float, level: float) -> float:
+    from analytics.pnl_currency import convert_pnl
+    return convert_pnl(pnl, premium, level, trade.spot, trade.engine_basis, trade.report_basis)
+
+
+def _rep_money(trade: ResolvedTrade, pct: float, notional: float) -> Money:
+    """A fraction on the report basis × base notional → an amount in the report currency."""
+    return Money(amount=notional * unit_amount(pct, trade.spot, trade.report_basis), currency=trade.report_ccy)
+
+
+def _rep_pct(trade: ResolvedTrade, pct: float, k_ref: float) -> float:
+    """A fraction on the report basis → % of the notional as shown in the report currency."""
+    return unit_amount(pct, trade.spot, trade.report_basis) / notional_unit(k_ref, trade.report_basis) * 100.0
+
+
+def _report_breakevens(trade: ResolvedTrade, s: _Scored) -> tuple[float, ...]:
+    """Expiry breakevens in the report currency. They move with the currency: the premium is paid at spot,
+    the payoff at the expiry level."""
+    v = s.variant
+    if trade.report_basis == trade.engine_basis:
+        return tuple(v.breakevens) if v.breakevens else ((v.breakeven,) if v.breakeven is not None else ())
+    from analytics.expiry_breakeven import expiry_breakevens, variant_terms
+
+    terms = (v.resolved_contract.expiry_terms if getattr(v, "resolved_contract", None) is not None
+             else variant_terms(s.family, v.strikes, trade.is_call, v.wing_ratio))
+    roots, zero_region = expiry_breakevens(
+        terms, v.net_premium_pct, barrier=v.barrier if s.family == "european_rko" else None,
+        is_call=trade.is_call, digital=s.family == "european_digital", digital_payout=v.payout_ccy,
+        quote_spot=trade.spot if trade.report_basis == "quote" else None)
+    return tuple(roots) if roots else ()
+
+
+def _payout_currency(trade: ResolvedTrade, spec: StructureSpec, family: str, notices: list[Notice]) -> str | None:
+    """The currency a requested digital pays (None for every other family)."""
+    if family != "european_digital":
+        if spec.payout_currency is not None:
+            raise Unsupported("PAYOUT_CURRENCY", "A payout currency applies to digitals only.")
+        return None
+    if spec.payout_currency is not None:
+        if spec.payout_currency not in (trade.base_ccy, trade.quote_ccy):
+            raise Unsupported("PAYOUT_CURRENCY", f"A {trade.pair} digital pays {trade.base_ccy} or "
+                                                 f"{trade.quote_ccy}, not {spec.payout_currency}.")
+        return spec.payout_currency
+    if spec.notional is not None and spec.notional.currency == trade.quote_ccy:
+        notices.append(Notice(code="PAYOUT_CURRENCY_ASSUMED", severity="warning", message=(
+            f"The digital's notional was given in {trade.quote_ccy}, so it is priced as a digital paying "
+            f"{spec.notional.amount:,.0f} {trade.quote_ccy}. That is a different product from one paying "
+            f"{trade.base_ccy} (different price and strike); tell the PM, and send payout_currency "
+            f"{trade.base_ccy} if they meant that.")))
+        return trade.quote_ccy
+    return trade.base_ccy
+
+
+def _currency_statement(pair: str, report_ccy: str, report_basis: str, engine_basis: str, spot: float) -> str:
+    base, quote = pair[:3], pair[3:6]
+    rank_ccy = quote if engine_basis == "quote" else base
+    out = f"Amounts are in {report_ccy}. "
+    if report_basis == "quote":
+        out += (f"Structures are held on {base} notional; a {quote} notional is the 1x leg's {base} notional × its "
+                f"strike, so legs at different strikes show different {quote} notionals. Premiums convert at spot "
+                f"({spot:g}); payoffs and scenario P&L are in {quote} at the level where they are paid. Percentages "
+                f"are of the {quote} notional. ")
+    else:
+        out += (f"{quote} premiums convert to {base} at spot ({spot:g}); payoffs and scenario P&L convert at the "
+                f"level where they are paid. Percentages are of the {base} notional. ")
+    out += f"The ranking counts P&L in {rank_ccy}"
+    out += "." if report_ccy == rank_ccy else f" (MacroTool's basis for {pair}); showing {report_ccy} does not re-rank."
+    return out
+
+
+def _structure_currency_note(trade: ResolvedTrade, s: _Scored, legs) -> str | None:
+    if trade.report_basis == "base":
+        if trade.engine_basis != "base" and s.variant.payout_ccy == "quote":
+            return f"Pays a fixed {trade.quote_ccy} amount (the notional × strike); shown in {trade.base_ccy}."
+        return None
+    k = _k_ref(s.variant)
+    words = []
+    if s.notional is not None:
+        words.append(f"{trade.quote_ccy} notional = {s.notional:,.0f} {trade.base_ccy} × strike {k:g} "
+                     f"= {s.notional * k:,.0f} {trade.quote_ccy}")
+    multi = [l for l in legs if l.strike is not None and l.notional is not None]
+    if len({round(l.strike, 12) for l in multi}) > 1:
+        words.append("legs are held on equal " + trade.base_ccy + " notionals (ratio included), so their "
+                     + trade.quote_ccy + " notionals differ: "
+                     + ", ".join(f"{l.side} {l.ratio:g}× {l.strike:g} = {l.notional.amount:,.0f} {trade.quote_ccy}"
+                                 for l in multi))
+    if s.family == "european_digital":
+        words.append(f"pays a fixed {trade.quote_ccy} amount (the notional)" if s.variant.payout_ccy == "quote"
+                     else f"pays a fixed {trade.base_ccy} amount, worth more {trade.quote_ccy} the further spot "
+                          f"finishes in the money; shown in {trade.quote_ccy} at the level where it pays")
+    words.append(f"premium converts at spot {trade.spot:g}")
+    text = "; ".join(words)
+    return text[0].upper() + text[1:] + "."

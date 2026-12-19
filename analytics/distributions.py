@@ -36,7 +36,7 @@ from analytics.models import (
 
 # Tenor label → days (Act/365, consistent with pricing/forwards.py)
 _TENOR_DAYS: dict[str, int] = {
-    "1W": 7, "1M": 30, "2M": 60, "3M": 91, "6M": 182, "1Y": 365,
+    "1W": 7, "1M": 30, "2M": 60, "3M": 91, "6M": 182, "9M": 273, "1Y": 365,
 }
 
 # Delta pillars ordered by ascending call delta (FX forward-delta convention):

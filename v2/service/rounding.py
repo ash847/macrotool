@@ -44,7 +44,18 @@ RULES: dict[tuple[str, str], int | str] = {
 
 
 def level_decimals(pair: str | None) -> int:
-    return _LEVEL_DECIMALS.get((pair or "")[3:6].upper(), 4)
+    """A pair's quoting precision: its facts file's ``level_decimals`` when set (BTCUSD 0, ETHUSD 1),
+    else two decimals for yen-quoted pairs and four otherwise."""
+    pair = (pair or "").upper()
+    if len(pair) == 6:
+        from knowledge_engine.loader import load_convention_facts
+        try:
+            set_ = load_convention_facts(pair).get("level_decimals")
+        except Exception:  # noqa: BLE001 - no facts file: the quote-currency rule
+            set_ = None
+        if set_ is not None:
+            return int(set_)
+    return _LEVEL_DECIMALS.get(pair[3:6], 4)
 
 
 def _round(value, places: int):

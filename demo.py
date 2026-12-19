@@ -109,6 +109,7 @@ def run_demo(
     print(f"\n{'─'*72}")
     print("STEP 2 — STRUCTURE SELECTION (quantitative scorer)")
     print(f"{'─'*72}")
+    from analytics.pnl_currency import pnl_basis_for_pair
     rate_ctx = rate_context_for_snapshot(ccy, view.horizon_years)
     atm_vol = interpolate_atm_vol(ccy, view.horizon_days)
     target = ccy.spot * (1 + (1 if view.direction == "base_higher" else -1) * (view.magnitude_pct or 0) / 100)
@@ -117,6 +118,7 @@ def run_demo(
         T=view.horizon_years, r_d=rate_ctx.r_d, r_f=rate_ctx.r_f,
         target=target if view.magnitude_pct else None,
         direction=view.direction,
+        pnl_basis=pnl_basis_for_pair(pair),
     )
     selector_result = score_structures(ms)
 

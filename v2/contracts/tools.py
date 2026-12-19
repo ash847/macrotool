@@ -70,13 +70,18 @@ class _TradeSelector(Frozen):
 class SizingBasis(Frozen):
     """The capital and budget every amount in this result is sized on. State it whenever you quote an amount."""
 
-    capital: Money = Field(description="Linear-equivalent size (capital) in the pair's base currency, as used for "
-                                       "sizing: each structure risks what a forward of this size would lose at the stop.")
+    capital: Money = Field(description="Linear-equivalent size (capital), in the result's currency (converted at "
+                                       "spot when that is not the base): each structure risks what a forward of this "
+                                       "size would lose at the stop.")
+    report_currency: str | None = Field(default=None, description=(
+        "The currency every amount in this result is in: the PM's choice, or the pair's default."))
+    currency_note: str | None = Field(default=None, description=(
+        "Set when amounts are not in the base currency: how they were converted. Say it once to the PM."))
     capital_source: Literal["stated", "default"] = Field(
         description="'default' = MacroTool's 100m: tell the PM in your first reply with results, and that they can "
                     "give their own.")
     capital_as_given: Money | None = Field(
-        default=None, description="The PM's capital in the currency they gave it, when that is not the base currency.")
+        default=None, description="The PM's capital in the currency they gave it, when that is not the result's currency.")
     method: Literal["fixed_loss", "kelly"] = Field(description="The sizing method actually applied.")
     loss_budget: Money | None = Field(
         default=None, description="Fixed-loss budget each structure is sized to. None under Kelly or with no target.")
@@ -202,7 +207,7 @@ class ScenarioSet(EvidenceStamp):
 
 
 class CellPnl(Frozen):
-    pct: float = Field(description="P&L as % of this candidate's notional.")
+    pct: float = Field(description="P&L as % of this candidate's notional (as shown, in the result's currency).")
     amount: Money | None = Field(description="P&L at this candidate's notional; None when unsized.")
 
 

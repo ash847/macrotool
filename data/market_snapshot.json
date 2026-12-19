@@ -2034,7 +2034,423 @@
           "vol": 0.10881250000000002
         }
       ]
+    },
+    "BTCUSD": {
+      "pair": "BTCUSD",
+      "instrument_type": "Cash-settled",
+      "spot": 43681.94,
+      "as_of": "2026-09-16",
+      "forwards": [
+        {
+          "tenor": "1W",
+          "points": -3.36,
+          "outright": 43678.58
+        },
+        {
+          "tenor": "1M",
+          "points": -15.72,
+          "outright": 43666.22
+        },
+        {
+          "tenor": "2M",
+          "points": 15.08,
+          "outright": 43697.02
+        },
+        {
+          "tenor": "3M",
+          "points": 142.99,
+          "outright": 43824.93
+        },
+        {
+          "tenor": "6M",
+          "points": 600.04,
+          "outright": 44281.98
+        },
+        {
+          "tenor": "9M",
+          "points": 1119.92,
+          "outright": 44801.86
+        }
+      ],
+      "vol_surface": [
+        {
+          "tenor": "1W",
+          "delta": "10DP",
+          "vol": 1.06135
+        },
+        {
+          "tenor": "1W",
+          "delta": "25DP",
+          "vol": 0.879
+        },
+        {
+          "tenor": "1W",
+          "delta": "ATM",
+          "vol": 0.7486
+        },
+        {
+          "tenor": "1W",
+          "delta": "25DC",
+          "vol": 0.7076
+        },
+        {
+          "tenor": "1W",
+          "delta": "10DC",
+          "vol": 0.79865
+        },
+        {
+          "tenor": "1M",
+          "delta": "10DP",
+          "vol": 0.984
+        },
+        {
+          "tenor": "1M",
+          "delta": "25DP",
+          "vol": 0.82065
+        },
+        {
+          "tenor": "1M",
+          "delta": "ATM",
+          "vol": 0.72
+        },
+        {
+          "tenor": "1M",
+          "delta": "25DC",
+          "vol": 0.64295
+        },
+        {
+          "tenor": "1M",
+          "delta": "10DC",
+          "vol": 0.6474
+        },
+        {
+          "tenor": "2M",
+          "delta": "10DP",
+          "vol": 0.9336
+        },
+        {
+          "tenor": "2M",
+          "delta": "25DP",
+          "vol": 0.78695
+        },
+        {
+          "tenor": "2M",
+          "delta": "ATM",
+          "vol": 0.6979
+        },
+        {
+          "tenor": "2M",
+          "delta": "25DC",
+          "vol": 0.61805
+        },
+        {
+          "tenor": "2M",
+          "delta": "10DC",
+          "vol": 0.6164
+        },
+        {
+          "tenor": "3M",
+          "delta": "10DP",
+          "vol": 0.9002
+        },
+        {
+          "tenor": "3M",
+          "delta": "25DP",
+          "vol": 0.75845
+        },
+        {
+          "tenor": "3M",
+          "delta": "ATM",
+          "vol": 0.6759
+        },
+        {
+          "tenor": "3M",
+          "delta": "25DC",
+          "vol": 0.59835
+        },
+        {
+          "tenor": "3M",
+          "delta": "10DC",
+          "vol": 0.6058
+        },
+        {
+          "tenor": "6M",
+          "delta": "10DP",
+          "vol": 0.8244
+        },
+        {
+          "tenor": "6M",
+          "delta": "25DP",
+          "vol": 0.70145
+        },
+        {
+          "tenor": "6M",
+          "delta": "ATM",
+          "vol": 0.6366
+        },
+        {
+          "tenor": "6M",
+          "delta": "25DC",
+          "vol": 0.56615
+        },
+        {
+          "tenor": "6M",
+          "delta": "10DC",
+          "vol": 0.5818
+        },
+        {
+          "tenor": "9M",
+          "delta": "10DP",
+          "vol": 0.78865
+        },
+        {
+          "tenor": "9M",
+          "delta": "25DP",
+          "vol": 0.6772
+        },
+        {
+          "tenor": "9M",
+          "delta": "ATM",
+          "vol": 0.6229
+        },
+        {
+          "tenor": "9M",
+          "delta": "25DC",
+          "vol": 0.5544
+        },
+        {
+          "tenor": "9M",
+          "delta": "10DC",
+          "vol": 0.57295
+        }
+      ],
+      "usd_df_curve": [
+        {
+          "tenor": "1M",
+          "df": 0.996762938194402
+        },
+        {
+          "tenor": "3M",
+          "df": 0.989984636152422
+        },
+        {
+          "tenor": "6M",
+          "df": 0.979333950920628
+        },
+        {
+          "tenor": "1Y",
+          "df": 0.956601860247963
+        }
+      ]
+    },
+    "ETHUSD": {
+      "pair": "ETHUSD",
+      "instrument_type": "Cash-settled",
+      "spot": 1350.37,
+      "as_of": "2026-09-16",
+      "forwards": [
+        {
+          "tenor": "1W",
+          "points": -0.36,
+          "outright": 1350.01
+        },
+        {
+          "tenor": "1M",
+          "points": 0.22,
+          "outright": 1350.59
+        },
+        {
+          "tenor": "2M",
+          "points": 2.08,
+          "outright": 1352.45
+        },
+        {
+          "tenor": "3M",
+          "points": 5.18,
+          "outright": 1355.55
+        },
+        {
+          "tenor": "6M",
+          "points": 16.63,
+          "outright": 1367.0
+        },
+        {
+          "tenor": "9M",
+          "points": 30.25,
+          "outright": 1380.62
+        }
+      ],
+      "vol_surface": [
+        {
+          "tenor": "1W",
+          "delta": "10DP",
+          "vol": 1.10345
+        },
+        {
+          "tenor": "1W",
+          "delta": "25DP",
+          "vol": 0.88345
+        },
+        {
+          "tenor": "1W",
+          "delta": "ATM",
+          "vol": 0.7384
+        },
+        {
+          "tenor": "1W",
+          "delta": "25DC",
+          "vol": 0.75615
+        },
+        {
+          "tenor": "1W",
+          "delta": "10DC",
+          "vol": 0.85375
+        },
+        {
+          "tenor": "1M",
+          "delta": "10DP",
+          "vol": 0.99405
+        },
+        {
+          "tenor": "1M",
+          "delta": "25DP",
+          "vol": 0.81865
+        },
+        {
+          "tenor": "1M",
+          "delta": "ATM",
+          "vol": 0.7334
+        },
+        {
+          "tenor": "1M",
+          "delta": "25DC",
+          "vol": 0.69615
+        },
+        {
+          "tenor": "1M",
+          "delta": "10DC",
+          "vol": 0.72915
+        },
+        {
+          "tenor": "2M",
+          "delta": "10DP",
+          "vol": 0.94235
+        },
+        {
+          "tenor": "2M",
+          "delta": "25DP",
+          "vol": 0.79575
+        },
+        {
+          "tenor": "2M",
+          "delta": "ATM",
+          "vol": 0.7267
+        },
+        {
+          "tenor": "2M",
+          "delta": "25DC",
+          "vol": 0.69105
+        },
+        {
+          "tenor": "2M",
+          "delta": "10DC",
+          "vol": 0.71645
+        },
+        {
+          "tenor": "3M",
+          "delta": "10DP",
+          "vol": 0.90775
+        },
+        {
+          "tenor": "3M",
+          "delta": "25DP",
+          "vol": 0.7788
+        },
+        {
+          "tenor": "3M",
+          "delta": "ATM",
+          "vol": 0.7195
+        },
+        {
+          "tenor": "3M",
+          "delta": "25DC",
+          "vol": 0.6884
+        },
+        {
+          "tenor": "3M",
+          "delta": "10DC",
+          "vol": 0.71485
+        },
+        {
+          "tenor": "6M",
+          "delta": "10DP",
+          "vol": 0.84415
+        },
+        {
+          "tenor": "6M",
+          "delta": "25DP",
+          "vol": 0.7407
+        },
+        {
+          "tenor": "6M",
+          "delta": "ATM",
+          "vol": 0.694
+        },
+        {
+          "tenor": "6M",
+          "delta": "25DC",
+          "vol": 0.6683
+        },
+        {
+          "tenor": "6M",
+          "delta": "10DC",
+          "vol": 0.69705
+        },
+        {
+          "tenor": "9M",
+          "delta": "10DP",
+          "vol": 0.8089
+        },
+        {
+          "tenor": "9M",
+          "delta": "25DP",
+          "vol": 0.7208
+        },
+        {
+          "tenor": "9M",
+          "delta": "ATM",
+          "vol": 0.6846
+        },
+        {
+          "tenor": "9M",
+          "delta": "25DC",
+          "vol": 0.6578
+        },
+        {
+          "tenor": "9M",
+          "delta": "10DC",
+          "vol": 0.6827
+        }
+      ],
+      "usd_df_curve": [
+        {
+          "tenor": "1M",
+          "df": 0.996762938194402
+        },
+        {
+          "tenor": "3M",
+          "df": 0.989984636152422
+        },
+        {
+          "tenor": "6M",
+          "df": 0.979333950920628
+        },
+        {
+          "tenor": "1Y",
+          "df": 0.956601860247963
+        }
+      ]
     }
   },
-  "data_note": "Research snapshot: all thirteen pairs' spot, forwards and vols from Fx vols.xlsx, 2026-09-16. USD discount curves use same-date SOFR bootstrap. Existing EUR/GBP discount curves intentionally retained, NOT refreshed to the quote date; EURHUF uses the existing EURUSD EUR curve. Not executable quotes."
+  "data_note": "Research snapshot: all thirteen pairs' spot, forwards and vols from Fx vols.xlsx, 2026-09-16. USD discount curves use same-date SOFR bootstrap. Existing EUR/GBP discount curves intentionally retained, NOT refreshed to the quote date; EURHUF uses the existing EURUSD EUR curve. Not executable quotes. BTCUSD/ETHUSD: Deribit (via the founder's vol dashboard), 16 Dec 2026 20:16 UTC: spot = last print at that time, forwards = the dashboard's per-tenor futures, pillars from ATMF/25RR/25FLY/10RR/10FLY as ATM + FLY \u00b1 RR/2 (smile strangle assumed); ATM is at the forward. Filed on the snapshot date so tenors line up with the rest; USD curve = the snapshot's SOFR curve."
 }

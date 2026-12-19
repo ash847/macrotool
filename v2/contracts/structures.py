@@ -116,9 +116,11 @@ class StructureSpec(Frozen):
         "strikes. e.g. 'vanilla 1.22', '25d vs 15d 1x2', '1x1 1.20 / 1.25', 'seagull 25d/15d/25d', "
         "'erko 1.20 / 1.30' (strike / barrier), 'digital 1.1950', 'digital 10%'."))
     label: str | None = Field(default=None, description="Caller's name for it, echoed back.")
-    notional: Money | None = Field(
-        default=None, description="Fixed notional (e.g. a dealer ticket). Omit to size from the context's risk."
-    )
+    notional: Money | None = Field(default=None, description=(
+        "Fixed notional (e.g. a dealer ticket), either currency of the pair; in the quote currency it is the 1x "
+        "leg's, converted at its strike. Omit to size from the context's risk."))
+    payout_currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$", description=(
+        "Digitals only: the currency paid (default base). Paying the quote currency is a different product."))
     quoted_premium_pct: float | None = Field(
         default=None, description="A dealer's quoted net premium, % of base notional, to compare with the engine."
     )
@@ -136,6 +138,8 @@ class StructureSpec(Frozen):
             raise ValueError("short_ratio applies to ratio_spread only")
         if self.family == "ratio_spread" and self.short_ratio is None:
             raise ValueError("ratio_spread needs short_ratio, e.g. 3 for a 1x3")
+        if self.payout_currency is not None and self.family not in (None, "european_digital"):
+            raise ValueError("payout_currency applies to european_digital only")
         return self
 
 
@@ -195,8 +199,11 @@ class PricedLeg(Frozen):
     delta: float | None = Field(description=(
         "Inception delta of one unit of the leg, in delta points as a desk quotes it (25 = 25Δ, unsigned): "
         "forward delta at the leg's smile vol, no premium adjustment. None for digital and ERKO legs."))
+    notional: Money | None = Field(default=None, description=(
+        "This leg's notional, ratio included, in the result's currency. In the quote currency each leg converts "
+        "at its own strike, so legs held on equal base notionals show different quote notionals. None when unsized."))
     premium_pct: float | None = Field(default=None, description=(
-        "This leg's share of the net premium, % of the structure's base-currency notional, ratio included. "
+        "This leg's share of the net premium, % of the structure's notional (as shown), ratio included. "
         "Positive = the PM pays, negative = the PM receives. The legs add up to premium_pct. "
         "None for an ERKO, which is priced as one package."))
     premium: Money | None = Field(default=None, description="The leg's premium at the structure's notional; "
@@ -230,17 +237,25 @@ class StructureEvidence(EvidenceStamp):
     legs: tuple[PricedLeg, ...]
     barrier: float | None = None
     premium: Money | None = Field(description="Net premium at the notional; positive = PM pays. None when unsized.")
-    premium_pct: float = Field(description="Net premium as % of base-currency notional.")
+    premium_pct: float = Field(description="Net premium as % of the structure's notional, in the result's currency "
+                                           "(e.g. % of the USD notional when amounts are in USD).")
     quoted_premium_pct: float | None = Field(default=None, description="Echo of a dealer quote, if one was given.")
     is_zero_cost: bool
-    notional: Money | None = Field(description="None when the trade cannot be sized (no target → no loss budget).")
+    notional: Money | None = Field(description=(
+        "None when the trade cannot be sized (no target → no loss budget). In the quote currency it is the 1x "
+        "leg's notional at its strike; see currency_note."))
+    currency_note: str | None = Field(default=None, description=(
+        "Set when amounts are not in the base currency: how this structure's figures were converted (notional at "
+        "the strike, premium at spot, payoffs at the level they are paid). Tell the PM when you first quote them."))
+    payout_currency: str | None = Field(default=None, description="Digitals: the currency the digital pays.")
     notional_basis: Literal["fixed_loss", "kelly", "fixed_by_request", "capped", "unsized"]
     sizing_note: str = Field(description="How the notional was set, including any fallback.")
     kelly_f_star: float | None = Field(default=None, description="Full-Kelly notional multiple x*. Kelly only.")
     kelly_risk_pct: float | None = Field(default=None, description="f*·max_loss_pct, share of W. Kelly only.")
     payoff_summary: str = Field(description="Engine-authored geometry: value region, peak, tails, settlement.")
     breakevens: tuple[float, ...] = ()
-    payoff_at_target_pct: float | None = None
+    payoff_at_target_pct: float | None = Field(default=None, description=(
+        "Gross expiry payoff at the target, % of the notional as shown, valued in the result's currency."))
     target_pnl: Money | None = None
     rr_at_target: float | None = Field(default=None, description=(
         "Reward:risk at the target, net of premium: (payoff − premium) / premium. "

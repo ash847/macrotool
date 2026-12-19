@@ -174,7 +174,7 @@ NDF outrights already embed the full interest rate differential — use them as-
 
 ## Supported pairs
 
-All 8 pairs in `data/market_snapshot.json` are wired — engine, Trade View, Batch, Kelly, and the Agent. There is no separate pair allowlist: every surface derives its pair list from the live snapshot (`snapshot.currencies.keys()` in the UI; `session.snapshot.currencies` in `agentic/tools.py`, injected into the Agent's system prompt per-session via `build_system_prompt()` in `agentic/agent_flow.py`). `knowledge_engine/loader.py` derives its supported set from whichever `knowledge/facts/{pair}.json` files exist. **Adding a pair means adding its snapshot entry + a `knowledge/facts/{pair}.json` (including a `deliverable` or `ndf` settlement block) — nothing else to wire.**
+Every pair in `data/market_snapshot.json` is wired (the table lists the original eight plus crypto) — engine, Trade View, Batch, Kelly, and the Agent. There is no separate pair allowlist: every surface derives its pair list from the live snapshot (`snapshot.currencies.keys()` in the UI; `session.snapshot.currencies` in `agentic/tools.py`, injected into the Agent's system prompt per-session via `build_system_prompt()` in `agentic/agent_flow.py`). `knowledge_engine/loader.py` derives its supported set from whichever `knowledge/facts/{pair}.json` files exist. **Adding a pair means adding its snapshot entry + a `knowledge/facts/{pair}.json` (including a `deliverable` or `ndf` settlement block) — nothing else to wire.**
 
 | Pair | Type | Base DF curve | Character |
 |------|------|--------------|-----------|
@@ -186,8 +186,14 @@ All 8 pairs in `data/market_snapshot.json` are wired — engine, Trade View, Bat
 | USDJPY | Deliverable | usd_df_curve | Classic carry trade, downside (JPY-call) skew |
 | USDMXN | Deliverable | usd_df_curve | High carry EM, strong topside skew |
 | USDCNH | Deliverable | usd_df_curve | PBOC-managed, low vol, mild topside skew |
+| BTCUSD | Cash-settled (USD) | none: quote USD curve, coin rate implied from the forward | Ranks in USD; Deribit vols, ATM at the forward, 1W–9M |
+| ETHUSD | Cash-settled (USD) | as BTCUSD | As BTCUSD |
 
 `rate_context_for_snapshot` (`pricing/forwards.py`) picks the base-ccy df curve generically from `pair[:3]` (EUR → `eur_df_curve`, GBP → `gbp_df_curve`, else `usd_df_curve`), so a new pair needs no code change there as long as its base currency is USD, EUR, or GBP — see "To add a new base currency" above for anything beyond those three.
+
+## P&L currency and the other currency of the pair (`analytics/pnl_currency.py`)
+
+Every `*_pct` is a fraction of BASE notional. `MarketState.pnl_basis` ("base" default, or "quote") sets which currency P&L is **counted** in for ranking, sizing and Kelly; it comes from `pnl_currency` in `knowledge/facts/{pair}.json` (absent → base, so every FX pair is unchanged; BTCUSD/ETHUSD = USD). Under "quote", a value paid when spot is L is counted at `L/S0` instead of 1: scenario MtM `raw/S0` (not `raw/S_cell`), payoff at target `×target/S0`, breakevens solve `payoff_quote = premium·S0`, Kelly `π = DF_d·payoff·S/S0 − prem`. The premium (paid at spot) is the same fraction in both. `score_ccy = N·score_pct` still holds; `*_ccy` amounts are quote ÷ S0. **Conversion rules (desk):** notionals at the STRIKE (EUR 10m at 1.15 = USD 11.5m; multi-leg structures are held on equal base notional, so legs show different quote notionals), premiums at spot, payoffs/marks at the level where they are paid. V2 shows amounts in either currency (`risk.report_currency`); display never re-ranks. A **quote-paying digital** (`payout_ccy="quote"` on the variant) pays K quote per unit base notional — a different product, priced as `K·digital(K)/S0`. Pairs with no base-ccy curve (BTC, ETH) anchor on the quote curve and imply the base rate from the forward (`rate_context_for_snapshot`). Guards: `tests/test_pnl_currency.py`, `v2/tests/test_report_currency.py`.
 
 ## Option pricing and smile vol
 
@@ -259,6 +265,7 @@ in Black-76 and quotes premium/payoff as a fraction of base-ccy (USD) notional.
 - **Distributions are non-blocking** — if they fail, the conversation continues without them.
 - **carry_regime 0 → atmfsratio is None** — do not compute carry-capturing spread premiums in noisy regimes.
 - **Vol surface delta labels are always relative to the base currency.**
+- **Deltas follow the pair's premium convention.** Where the premium is paid in the base currency (USD/EM, USDJPY, EURPLN, EURHUF) deltas are premium-adjusted forward deltas, `(K/F)·N(d2)` for a call; where it is paid in the quote currency (EURUSD, GBPUSD, crypto in USD) they are plain `N(d1)`. Flag: `options.premium_included_in_delta` in facts (a test ties it to `premium_currency == base`). The surface owns it (`SmileInterpolator.premium_adjusted`): broker pillars are placed at their adjusted strikes (ATM = adjusted delta-neutral straddle, `K = F·e^(−σ²T/2)`), `vol_at_delta` reads adjusted deltas, `atm_vol` is the ATM pillar (never `vol_at_delta(0.5)`), and every delta leg resolves through `strike_resolver.strike_from_delta(..., premium_adjusted=)`. The adjusted call delta peaks below 1, so a call delta has two strikes: the higher (out-of-the-money) one is taken and a delta above the peak is refused. The spline coordinate stays the unadjusted `N(d1)`. A flat (`smile=None`) model stays unadjusted. Guard: `tests/test_premium_adjusted_delta.py`.
 - **`target_rr` must be cleared in `reset()`** alongside all other view state.
 - **Scoring tuple type is `float`** — affinity scores use fractional values.
 - **`target_z_spot` drives scoring; `target_z` (forward) drives construction.** Never swap them. `put_call` and variant eligibility (`min_target_z` in `structure_pricer`) always use the forward-anchored `target_z`. The scorer's `target_z_abs` bucket and gates read `target_z_spot`.

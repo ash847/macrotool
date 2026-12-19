@@ -215,6 +215,8 @@ _TARGET_RR = ("Reward:risk that sets the stop when no loss budget is given: the 
               "explicitly asks for a different ratio; never infer it from words like 'tight stop' or 'give it room'.")
 _KELLY_LAMBDA = "Fraction of full Kelly: 0.5 = half Kelly (default)."
 _DISTRIBUTION = "The PM's own probabilities for this pair and expiry. Kelly sizing only."
+_REPORT_CURRENCY = ("Currency for amounts, either of the pair (e.g. USD on EURUSD); default the pair's. Send only "
+                    "when the PM asks. Display only: never re-ranks.")
 
 
 class RiskAssumptions(Frozen):
@@ -229,6 +231,7 @@ class RiskAssumptions(Frozen):
     target_rr: float = Field(default=3.0, gt=0, description=_TARGET_RR)
     kelly_lambda: float = Field(default=0.5, gt=0, le=1, description=_KELLY_LAMBDA)
     distribution: StatedDistribution | None = Field(default=None, description=_DISTRIBUTION)
+    report_currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$", description=_REPORT_CURRENCY)
 
 
 class AnalysisInputs(Frozen):
@@ -321,6 +324,7 @@ class RiskUpdate(Frozen):
     kelly_lambda: float | None = Field(default=None, gt=0, le=1, description=_KELLY_LAMBDA)
     distribution: StatedDistribution | None = Field(default=None, description=_DISTRIBUTION)
     clear_distribution: bool = Field(default=False, description="Drop the stated distribution.")
+    report_currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$", description=_REPORT_CURRENCY)
 
     @model_validator(mode="after")
     def _clear_or_set(self):

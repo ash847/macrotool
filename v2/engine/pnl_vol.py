@@ -65,6 +65,7 @@ class Package:
     ``digital`` / ``erko`` = the European packages, priced on flat vol."""
     legs: tuple[tuple[bool, float, float], ...] = ()
     digital: tuple[float, bool] | None = None                 # (strike, is_call)
+    digital_pays_quote: bool = False                          # digital pays K quote units, not 1 base unit
     erko: tuple[float, float, bool] | None = None             # (strike, barrier, is_call)
 
     @property
@@ -99,7 +100,7 @@ def package_for(family: str, variant, is_call: bool) -> Package | None:
     if family == "seagull":
         return Package(legs=((c, K[0], 1.0), (c, K[1], -1.0), (not c, K[2], -(variant.wing_ratio or 0.0))))
     if family == "european_digital":
-        return Package(digital=(K[0], c))
+        return Package(digital=(K[0], c), digital_pays_quote=getattr(variant, "payout_ccy", "base") == "quote")
     if family == "european_rko":
         return Package(erko=(K[0], float(variant.barrier), c))
     return None
@@ -149,21 +150,21 @@ def strike_vols(surface, K, F, horizon_days: float, max_iter: int = 60, tol: flo
         one = np.vectorize(lambda k, f: surface.vol_at_strike(float(k), float(f), horizon_days))
         return np.asarray(one(K_arr, F_arr), dtype=float)
     if T <= 0 or K_arr.size == 0:
-        return np.full(K_arr.shape, surface.vol_at_delta(0.5, horizon_days))
+        return np.full(K_arr.shape, surface.atm_vol(horizon_days))
     lo_d, hi_d = surface._delta_lo, surface._delta_hi
 
     def smile(cd):                       # total-variance interpolation across tenors, as the engine does
         if T <= tenors[0].T:
-            return np.asarray(tenors[0].spline(cd), dtype=float)
+            return np.asarray(tenors[0].at(cd), dtype=float)
         if T >= tenors[-1].T:
-            return np.asarray(tenors[-1].spline(cd), dtype=float)
+            return np.asarray(tenors[-1].at(cd), dtype=float)
         for a, b in zip(tenors[:-1], tenors[1:]):
             if a.T <= T <= b.T:
-                v0 = np.asarray(a.spline(cd), dtype=float) ** 2 * a.T
-                v1 = np.asarray(b.spline(cd), dtype=float) ** 2 * b.T
+                v0 = np.asarray(a.at(cd), dtype=float) ** 2 * a.T
+                v1 = np.asarray(b.at(cd), dtype=float) ** 2 * b.T
                 w = (T - a.T) / (b.T - a.T)
                 return np.sqrt(np.maximum((v0 + w * (v1 - v0)) / T, 0.0))
-        return np.asarray(tenors[-1].spline(cd), dtype=float)
+        return np.asarray(tenors[-1].at(cd), dtype=float)
 
     log_fk = np.log(F_arr / K_arr)
     sqrt_t = math.sqrt(T)
@@ -211,7 +212,7 @@ def _skew_spreads(surface, strikes, F, tau: float) -> dict[float, np.ndarray]:
     log-spaced forwards spanning the array and linearly interpolated in log F —
     the grid needs tens of thousands of strike vols per structure."""
     h_days = max(tau * 365.0, 1.0)
-    atm = surface.vol_at_delta(0.50, h_days)
+    atm = surface.atm_vol(h_days)
     F = np.asarray(F, dtype=float)
     Ks = np.asarray(sorted(set(strikes)), dtype=float)
 
@@ -241,7 +242,10 @@ def package_value_base(pkg: Package, S, tau: float, vol: float, r_d: float, r_f:
         for call, k, qty in pkg.legs:
             sig = np.maximum(vol + spreads[k], 0.01) if surface is not None and tau > 0 else vol
             raw = raw + qty * _vanilla(S, k, tau, sig, r_d, r_f, call)
-    if pkg.digital:
+    if pkg.digital and pkg.digital_pays_quote:
+        k, c = pkg.digital                       # quote-ccy cash-or-nothing paying k
+        raw = raw + k * _digital(S, k, tau, vol, r_d, r_f, c)
+    elif pkg.digital:
         k, c = pkg.digital                       # base-ccy cash-or-nothing = asset-or-nothing identity
         if c:
             raw = raw + _vanilla(S, k, tau, vol, r_d, r_f, True) + k * _digital(S, k, tau, vol, r_d, r_f, True)
@@ -411,8 +415,12 @@ def package_daily_pnl_vol(
     n_business_days: int | None = None,
     mean_at_expiry: float | None = None,
     spec: GridSpec = GridSpec(),
+    pnl_basis: str = "base",
 ) -> DailyPnlVol:
-    """``expected_daily_pnl_vol`` for a package already built (``package_for``)."""
+    """``expected_daily_pnl_vol`` for a package already built (``package_for``).
+
+    ``pnl_basis="quote"`` measures the day's P&L in the quote currency (the mark kept in quote,
+    expressed at today's spot, analytics/pnl_currency.py) instead of converting each mark at its own spot."""
     N = n_business_days or business_days(T)
     dt = T / N
     mu = (r_d - r_f) if mean_at_expiry is None else math.log(mean_at_expiry / spot) / T
@@ -420,8 +428,11 @@ def package_daily_pnl_vol(
     ln_feat = np.log(np.asarray(pkg.features))
     gl_x, gl_w = _gl(spec.gl_points)
 
+    quote = pnl_basis == "quote"
+
     def value(S, tau):
-        return package_value_base(pkg, S, tau, sig, r_d, r_f, surface)
+        v = package_value_base(pkg, S, tau, sig, r_d, r_f, surface)
+        return v * (np.asarray(S, dtype=float) / spot) if quote else v
 
     days, counts = _date_nodes(N, spec.date_nodes, spec.tail_days)
     e1s, e2s, profile = [], [], []

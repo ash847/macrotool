@@ -197,7 +197,8 @@ def _recommend_ranked(
     from knowledge_engine.comparator import summarize_scenario_rows
 
     trade_inputs = dict(spot=ms.spot, forward=ms.fwd, implied_vol=ms.vol,
-                        tenor_years=ms.T, target=target, r_d=ms.r_d, r_f=ms.r_f)
+                        tenor_years=ms.T, target=target, r_d=ms.r_d, r_f=ms.r_f,
+                        pnl_basis=getattr(ms, "pnl_basis", "base"))
     linear_rows = price_linear_scenarios(inputs.scenarios, trade_inputs, is_call, linear_notional, loss_budget)
     linear_score = score_structure(linear_rows, inputs.weights)
     linear_variant = PricedVariant(
@@ -356,6 +357,8 @@ def build_pack(
     except Exception:
         surface = None
 
+    from analytics.pnl_currency import pnl_basis_for_pair
+
     market_state = compute_market_state(
         spot=rate_ctx.spot,
         fwd=rate_ctx.forward,
@@ -367,6 +370,7 @@ def build_pack(
         direction=view.direction,
         carry_regime_cuts=carry_regime_cuts,
         surface=surface,
+        pnl_basis=pnl_basis_for_pair(ccy.pair),
     )
 
     selector_result = score_structures(

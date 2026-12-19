@@ -93,7 +93,8 @@ def compute_trade_economics(
                 structure_id, variant, target, ms.vol, remaining,
                 ms.r_d, ms.r_f, ms.spot, is_call, surface,
             )
-            net_pnl = value / target - premium
+            # P&L counted in the quote ccy keeps the payoff in quote, expressed at entry spot.
+            net_pnl = value / (ms.spot if getattr(ms, "pnl_basis", "base") == "quote" else target) - premium
             if not math.isfinite(net_pnl):
                 net_pnl = None
                 pnl_reason = "Target valuation returned a non-finite result"

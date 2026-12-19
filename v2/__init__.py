@@ -7,4 +7,4 @@ UI (interface), the legacy conversation path (conversation), the existing agent
 v2/tests/test_import_boundary.py.
 """
 
-CONTRACTS_VERSION = "0.7.2"
+CONTRACTS_VERSION = "0.8.0"

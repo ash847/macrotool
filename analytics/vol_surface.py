@@ -12,8 +12,19 @@ SmileInterpolator builds a per-tenor natural cubic spline in call-equivalent
 delta space, then interpolates across time using total-variance (σ²T linear in T)
 at each delta query.
 
-Delta convention: forward delta, premium not included (same as black_scholes.py).
-  Call delta ∈ (0, 1).  Put delta converted via: call_delta = 1 + put_delta.
+Spline coordinate: unadjusted forward call delta x = N(d1) (put x = 1 + put delta).
+
+Quote convention: the pair's facts say whether its broker deltas include the premium
+(``options.premium_included_in_delta``; analytics/strike_resolver.py). Unadjusted pairs
+place the pillars at x = 0.10 / 0.25 / 0.50 / 0.75 / 0.90 exactly as before. Premium-adjusted
+pairs first solve each pillar's strike in that convention at the pillar's own vol (ATM is the
+premium-adjusted delta-neutral straddle, K = F·e^(−σ²T/2), i.e. x = N(σ√T)) and fit the spline
+at those x, so the nodes differ by tenor. ``vol_at_delta`` then reads a delta in the pair's
+convention, and ``atm_vol`` is the ATM pillar whichever convention applies.
+
+ATM pillar: the delta-neutral straddle by default (FX). A pair whose facts set
+``options.atm_convention`` to ``"ATMF"`` (crypto: Deribit quotes ATM at the forward) places
+it at K = F, i.e. x = N(σ√T/2), in either delta convention.
 
 vol_at_delta(delta, horizon_days):
   - Accepts call delta (positive) or put delta (negative).
@@ -44,7 +55,7 @@ _PILLARS: list[str]  = ["10DC", "25DC", "ATM", "25DP", "10DP"]
 _CALL_DELTAS: list[float] = [0.10,   0.25,   0.50,  0.75,   0.90]
 
 _TENOR_DAYS: dict[str, int] = {
-    "1W": 7, "1M": 30, "2M": 60, "3M": 91, "6M": 182, "1Y": 365,
+    "1W": 7, "1M": 30, "2M": 60, "3M": 91, "6M": 182, "9M": 273, "1Y": 365,
 }
 
 
@@ -69,6 +80,8 @@ class VolSurface(Protocol):
 
     def vol_at_delta(self, delta: float, horizon_days: int) -> float: ...
 
+    def atm_vol(self, horizon_days: int) -> float: ...
+
 
 class FlatSurface:
     """Degenerate surface: returns one ATM vol for every strike and delta.
@@ -79,15 +92,19 @@ class FlatSurface:
     byte-for-byte identical to the legacy scalar-vol path.
     """
 
-    __slots__ = ("_v",)
+    __slots__ = ("_v", "premium_adjusted")
 
-    def __init__(self, atm_vol: float) -> None:
+    def __init__(self, atm_vol: float, premium_adjusted: bool = False) -> None:
         self._v = float(atm_vol)
+        self.premium_adjusted = premium_adjusted
 
     def vol_at_strike(self, K: float, F: float, horizon_days: int) -> float:
         return self._v
 
     def vol_at_delta(self, delta: float, horizon_days: int) -> float:
+        return self._v
+
+    def atm_vol(self, horizon_days: int) -> float:
         return self._v
 
 
@@ -125,7 +142,7 @@ def smile_skew_spread(
     """
     if surface is None:
         return 0.0
-    atm = surface.vol_at_delta(0.50, horizon_days)
+    atm = surface.atm_vol(horizon_days)
     return surface.vol_at_strike(K, F, horizon_days) - atm
 
 
@@ -134,7 +151,14 @@ class _TenorSmile:
     """Cubic spline fit for a single tenor."""
     tenor_days: int
     T: float               # tenor_days / 365
-    spline: CubicSpline    # x = call_delta, y = vol
+    spline: CubicSpline    # x = unadjusted call delta, y = vol
+    lo: float              # outermost nodes: vol is flat beyond them
+    hi: float
+    x_atm: float           # where the ATM pillar sits (0.5 unadjusted; N(σ√T) premium-adjusted)
+
+    def at(self, x):
+        """Vol at unadjusted call delta x (scalar or array), flat beyond the outermost pillars."""
+        return self.spline(np.clip(x, self.lo, self.hi))
 
 
 class SmileInterpolator:
@@ -156,8 +180,15 @@ class SmileInterpolator:
         tenor_days: dict[str, int] | None = None,
         bc_type: str = "not-a-knot",
         delta_clip: tuple[float, float] | None = None,
+        premium_adjusted: bool | None = None,
     ) -> None:
+        from analytics.strike_resolver import atm_is_forward_for_pair, premium_adjusted_for_pair
+
         self._ccy = ccy
+        self.premium_adjusted = (premium_adjusted_for_pair(ccy.pair) if premium_adjusted is None
+                                 else premium_adjusted)
+        self.atm_at_forward = atm_is_forward_for_pair(ccy.pair)
+        self._clip = delta_clip
         self._pillars = pillars or list(_PILLARS)
         self._call_deltas = call_deltas or list(_CALL_DELTAS)
         self._tenor_days = tenor_days or dict(_TENOR_DAYS)
@@ -166,6 +197,9 @@ class SmileInterpolator:
             self._call_deltas[0], self._call_deltas[-1]
         )
         self._tenors: list[_TenorSmile] = self._build_tenors()
+        if (self.premium_adjusted or self.atm_at_forward) and delta_clip is None:
+            self._delta_lo = min(t.lo for t in self._tenors)
+            self._delta_hi = max(t.hi for t in self._tenors)
 
     def _build_tenors(self) -> list[_TenorSmile]:
         smiles = []
@@ -177,16 +211,43 @@ class SmileInterpolator:
                     break
                 vols.append(v)
             if len(vols) == len(self._pillars):
+                T = days / 365.0
+                nodes = (self._adjusted_nodes(vols, T) if self.premium_adjusted
+                         else list(self._call_deltas))
+                if self.atm_at_forward and 0.5 in self._call_deltas:
+                    i = self._call_deltas.index(0.5)    # K = F: d1 = σ√T/2 in either delta convention
+                    nodes[i] = float(norm.cdf(0.5 * vols[i] * math.sqrt(T)))
+                    if any(b <= a for a, b in zip(nodes, nodes[1:])):
+                        raise ValueError(f"{self._ccy.pair}: ATM-forward pillar out of order at {days} days")
                 spline = CubicSpline(
-                    self._call_deltas, vols,
+                    nodes, vols,
                     bc_type=self._bc_type,
                     extrapolate=True,
                 )
-                smiles.append(_TenorSmile(days, days / 365.0, spline))
+                lo, hi = self._clip if self._clip else (nodes[0], nodes[-1])
+                x_atm = nodes[self._call_deltas.index(0.5)] if 0.5 in self._call_deltas else 0.5
+                smiles.append(_TenorSmile(days, T, spline, lo, hi, x_atm))
         if not smiles:
             raise ValueError(f"No complete vol surface for {self._ccy.pair}")
         smiles.sort(key=lambda s: s.tenor_days)
         return smiles
+
+    def _adjusted_nodes(self, vols: list[float], T: float) -> list[float]:
+        """Unadjusted call delta of each pillar whose quote is a premium-adjusted delta, at its own vol."""
+        from analytics.strike_resolver import premium_adjusted_d2
+
+        nodes = []
+        for x, vol in zip(self._call_deltas, vols):
+            s = vol * math.sqrt(T)
+            if x == 0.5:                       # premium-adjusted delta-neutral straddle: d1 = σ√T
+                nodes.append(float(norm.cdf(s)))
+                continue
+            is_call = x < 0.5
+            d2 = premium_adjusted_d2(x if is_call else 1.0 - x, s, is_call)
+            nodes.append(float(norm.cdf(d2 + s)))
+        if any(b <= a for a, b in zip(nodes, nodes[1:])):
+            raise ValueError(f"{self._ccy.pair}: premium-adjusted pillars are out of order at {T * 365:.0f} days")
+        return nodes
 
     def vol_at_delta(self, delta: float, horizon_days: int) -> float:
         """
@@ -198,10 +259,36 @@ class SmileInterpolator:
         Returns:
             Annualised implied vol (e.g. 0.175 = 17.5%).
         """
+        T = horizon_days / 365.0
+        if self.premium_adjusted:
+            return self._vol_at_adjusted_delta(delta, T, horizon_days)
         call_delta = _to_call_delta(delta)
         call_delta = float(np.clip(call_delta, self._delta_lo, self._delta_hi))
-        T = horizon_days / 365.0
         return self._interp_total_variance(call_delta, T)
+
+    def atm_vol(self, horizon_days: int) -> float:
+        """The ATM pillar vol at this horizon (total-variance interpolation across tenors)."""
+        return self._interp(horizon_days / 365.0, lambda t: float(t.at(t.x_atm)))
+
+    def _vol_at_adjusted_delta(self, delta: float, T: float, horizon_days: int) -> float:
+        """Vol at a premium-adjusted delta: the σ with σ = smile(x), x the unadjusted call delta of the
+        strike whose premium-adjusted delta at σ is ``delta``. Solved by fixed-point iteration (the smile's
+        slope in x is small), damped if it stalls."""
+        from analytics.strike_resolver import premium_adjusted_d2
+
+        is_call = delta > 0
+        target = abs(delta)
+        sigma = self.atm_vol(horizon_days)
+        if T <= 0:
+            return sigma
+        for i in range(200):
+            s = sigma * math.sqrt(T)
+            x = float(norm.cdf(premium_adjusted_d2(target, s, is_call) + s))
+            new = self._interp_total_variance(float(np.clip(x, self._delta_lo, self._delta_hi)), T)
+            if abs(new - sigma) < 1e-12:
+                return new
+            sigma = new if i < 50 else 0.5 * (sigma + new)
+        raise ValueError(f"{self._ccy.pair}: no smile vol for premium-adjusted delta {delta} at {horizon_days} days")
 
     def vol_at_strike(
         self,
@@ -222,7 +309,7 @@ class SmileInterpolator:
              call-delta fixed point. Never return an unfinished iteration.
         """
         T = horizon_days / 365.0
-        sigma = self.vol_at_delta(0.5, horizon_days)  # ATM seed
+        sigma = self.atm_vol(horizon_days)  # ATM seed
 
         for _ in range(max_iter):
             if T <= 0 or sigma <= 0:
@@ -255,18 +342,21 @@ class SmileInterpolator:
 
     def _interp_total_variance(self, call_delta: float, T: float) -> float:
         """Total-variance interpolation across tenors at a fixed call_delta."""
+        return self._interp(T, lambda t: float(t.at(call_delta)))
+
+    def _interp(self, T: float, vol_of) -> float:
+        """Total-variance interpolation across tenors of ``vol_of(tenor)``."""
         tenors = self._tenors
 
-        # Evaluate spline at call_delta for each tenor → total variance
         tvars: list[tuple[float, float]] = [
-            (s.T, float(s.spline(call_delta)) ** 2 * s.T)
+            (s.T, vol_of(s) ** 2 * s.T)
             for s in tenors
         ]
 
         if T <= tvars[0][0]:
-            return float(tenors[0].spline(call_delta))
+            return vol_of(tenors[0])
         if T >= tvars[-1][0]:
-            return float(tenors[-1].spline(call_delta))
+            return vol_of(tenors[-1])
 
         for i in range(len(tvars) - 1):
             t0, var0 = tvars[i]
@@ -276,7 +366,7 @@ class SmileInterpolator:
                 var_interp = var0 + w * (var1 - var0)
                 return math.sqrt(max(var_interp / T, 0.0))
 
-        return float(tenors[-1].spline(call_delta))
+        return vol_of(tenors[-1])
 
 
 def _to_call_delta(delta: float) -> float:

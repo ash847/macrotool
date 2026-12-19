@@ -133,7 +133,7 @@ class SizingOutput:
 @dataclass
 class ResolvedConventions:
     pair:              str
-    instrument_type:   str        # "NDF" or "Deliverable"
+    instrument_type:   str        # "NDF", "Deliverable" or "Cash-settled"
 
     # Settlement
     settlement_currency: str

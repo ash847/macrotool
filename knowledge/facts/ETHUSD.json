@@ -1,0 +1,75 @@
+{
+  "pair": "ETHUSD",
+  "base_currency": "ETH",
+  "term_currency": "USD",
+  "instrument_type": "Cash-settled",
+  "quotation": "USD per ETH",
+  "pnl_currency": "USD",
+  "default_capital": {
+    "amount": 100000000,
+    "currency": "USD"
+  },
+  "level_decimals": 1,
+  "spot": {
+    "settlement_days": 0,
+    "holiday_calendars": [],
+    "notes": [
+      "Ether trades 24/7; there is no holiday calendar and time to expiry counts calendar days"
+    ]
+  },
+  "deliverable": {
+    "settlement_currency": "USD",
+    "settlement_type": "cash_settled",
+    "delivery_notes": [
+      "Modelled as USD cash-settled options on Ether: no ETH changes hands; the expiry payoff is paid in USD",
+      "Inverse (coin-settled) options, e.g. Deribit's, pay the same value in ETH — the engine's base-currency figures are that basis; MacroTool reports in USD by default and in ETH on request",
+      "Expiry is taken as the date only; venue cut times (e.g. 08:00 UTC) are not modelled"
+    ]
+  },
+  "options": {
+    "premium_currency": "USD",
+    "delta_convention": "forward_delta",
+    "premium_included_in_delta": false,
+    "premium_in_delta_note": "Confirmed by the founder (2026-12-19): the dashboard's 25/10-delta RR and FLY (Deribit data) are plain forward deltas, premium excluded, matching the USD-premium product modelled.",
+    "cut": "08:00 UTC (venue convention; not modelled)",
+    "expiry_to_settlement_lag_days": 0,
+    "smile_convention": "25D_RR_BF",
+    "delta_label_convention": "Delta labels (25DC, 25DP, 10DC, 10DP) refer to the BASE currency, ETH. 25DC = 25-delta ETH call; 25DP = 25-delta ETH put. Skew flips between call and put premium with the cycle.",
+    "liquid_tenors": [
+      "1W",
+      "1M",
+      "2M",
+      "3M",
+      "6M",
+      "9M"
+    ],
+    "liquid_strikes": "10D through 10D on the main venues; 1W–3M deepest",
+    "illiquidity_note": "Beyond 6M liquidity thins and quotes widen",
+    "atm_convention": "ATMF"
+  },
+  "carry": {
+    "direction": "basis_driven",
+    "notes": [
+      "The forward premium over spot is the futures basis (implied ETH rate below USD), usually in contango",
+      "The basis is set by leveraged demand and swings with positioning, not by a central bank"
+    ]
+  },
+  "market_structure": {
+    "vol_character": "very_high",
+    "skew_character": "two_way",
+    "skew_driver": "positioning and leverage: call skew in rallies, put skew in drawdowns and liquidations",
+    "typical_participants": [
+      "crypto funds",
+      "market makers",
+      "macro funds",
+      "retail via exchanges"
+    ],
+    "liquidity_profile": "24/7; concentrated on a few venues; deep in front-end tenors"
+  },
+  "risk_notes": [
+    "Vol is several times G10 FX (typically 55–90%, above BTC); moves of 10% in a day are not unusual",
+    "Liquidation cascades: forced deleveraging produces gap moves, especially on weekends",
+    "Venue and counterparty risk are part of the trade and are not modelled",
+    "Funding/basis can move sharply, shifting forwards independently of spot"
+  ]
+}

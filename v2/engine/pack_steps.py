@@ -52,6 +52,7 @@ def market_setup(view: TradeView, ccy) -> MarketSetup:
     """build_pack steps 1–3: forward, ATM vol, vol surface, MarketState."""
     from analytics.distributions import interpolate_atm_vol
     from analytics.market_state import compute_market_state
+    from analytics.pnl_currency import pnl_basis_for_pair
     from knowledge_engine.loader import load_affinity_scores
     from pricing.forwards import rate_context_for_snapshot
 
@@ -69,6 +70,7 @@ def market_setup(view: TradeView, ccy) -> MarketSetup:
     ms = compute_market_state(
         spot=rate_ctx.spot, fwd=rate_ctx.forward, vol=atm_vol, T=T, r_d=rate_ctx.r_d, r_f=rate_ctx.r_f,
         target=target, direction=view.direction, carry_regime_cuts=carry_regime_cuts, surface=surface,
+        pnl_basis=pnl_basis_for_pair(ccy.pair),
     )
     return MarketSetup(ms, surface, target, view.direction == "base_higher")
 
@@ -116,7 +118,7 @@ def scenario_frame(ms: MarketState, target: float, preferences) -> ScenarioFrame
     from knowledge_engine.scenario_weighter import compute_family_weights
 
     trade_inputs = {"spot": ms.spot, "forward": ms.fwd, "implied_vol": ms.vol, "tenor_years": ms.T,
-                    "target": target, "r_d": ms.r_d, "r_f": ms.r_f}
+                    "target": target, "r_d": ms.r_d, "r_f": ms.r_f, "pnl_basis": ms.pnl_basis}
     weighter = compute_family_weights(ms, primary_objective=preferences.primary_objective,
                                       trade_management=preferences.trade_management, user_email=None)
     return ScenarioFrame(trade_inputs, generate_scenarios(trade_inputs), weighter)
@@ -205,12 +207,16 @@ def variant_dict(request: StructureRequest) -> dict:
 
 def price_request(parsed: StructureRequest, ms: MarketState, *, is_call: bool, target=None, stop_price=None,
                   loss_budget=None, linear_notional: float = 100.0, smile=_UNSET, sizing_spec=None,
-                  structure_constraint: str = "No restriction"):
-    """agentic.price_structure.price_structure after parsing, step for step."""
+                  structure_constraint: str = "No restriction", payout_ccy: str | None = None):
+    """agentic.price_structure.price_structure after parsing, step for step.
+
+    ``payout_ccy="quote"`` (V2 only, digitals): price a digital paying the quote currency."""
     from analytics.structure_pricer import price_variants
     from knowledge_engine.construction_policy import configured_additional_loss
 
     vd = variant_dict(parsed)
+    if payout_ccy == "quote":
+        vd["payout_ccy"] = "quote"
     vd["can_lose_beyond_premium"] = configured_additional_loss(parsed.family, vd)
     if structure_constraint == "Avoid capped structures" and parsed.family != "vanilla":
         return PricingUnavailable(request=parsed, detail="Excluded by the active vanilla-only preference.")
@@ -232,7 +238,7 @@ def price_request(parsed: StructureRequest, ms: MarketState, *, is_call: bool, t
         return PricingUnavailable(request=parsed, detail=reversed_legs)
     legs_struct = getattr(priced[0], "product_price", None)
     try:
-        if legs_struct is None:
+        if legs_struct is None and payout_ccy != "quote":   # the product model has no quote-paying digital
             from analytics.product_pricer import build_structure, price as price_product
             st = build_structure(parsed.family, vd, is_call)
             if st is not None:

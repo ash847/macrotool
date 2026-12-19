@@ -629,6 +629,17 @@ class MacroToolService:
                 message=(f"The stated distribution was for {dist['pair']} expiring {dist['expiry']:%d-%b-%y}; "
                          f"it does not carry over to this trade, so a new one is needed for Kelly sizing."),
             ))
+        report = risk.get("report_currency")
+        if report and new_view is not None and report not in (new_view.pair[:3], new_view.pair[3:6]):
+            if req.risk and req.risk.report_currency is not None:
+                raise _Refused("unsupported", [Notice(
+                    code="REPORT_CURRENCY", severity="error",
+                    message=f"Amounts can be shown in {new_view.pair[:3]} or {new_view.pair[3:6]}, not {report}.")])
+            risk["report_currency"] = None
+            notices.append(Notice(
+                code="REPORT_CURRENCY_DROPPED", severity="info",
+                message=(f"Amounts were shown in {report}, which is not a currency of {new_view.pair}; they are "
+                         f"back to the pair's default.")))
         try:
             inputs = AnalysisInputs.model_validate({"view": new_view.model_dump() if new_view else None,
                                                     "objectives": objectives, "risk": risk})
@@ -823,14 +834,17 @@ def _summary(trade: ResolvedTrade) -> str:
             + f" {target} by {rv.expiry:%d %b %Y} ({rv.horizon_days} days from today, "
             f"{today:%d %b %Y}), priced with {rv.option_side}s against the forward.{ndf} "
             + (f"Restrictions: {'; '.join(limits)}. " if limits else "No restrictions. ")
-            + f"Sized to {sizing}, on a linear-equivalent size of {trade.capital:,.0f} {trade.base_ccy}"
+            + f"Sized to {sizing}, on a linear-equivalent size of {trade.capital_report:,.0f} {trade.report_ccy}"
             + (" (the default; give yours to change it)." if trade.capital_source == "default" else "."))
 
 
 def _quoted_level(level: float, places: int) -> str:
     """A level as the market quotes it, without padding: at most ``places`` decimals, at least two
-    (5.6 → 5.60, 1.1805 → 1.1805, 145 → 145.00)."""
+    (5.6 → 5.60, 1.1805 → 1.1805, 145 → 145.00). A pair quoted in whole units (BTCUSD) has no decimals,
+    and one quoted to one decimal (ETHUSD) keeps that one."""
     text = f"{level:.{places}f}"
+    if places < 2:
+        return f"{level:,.{places}f}"
     whole, _, frac = text.partition(".")
     frac = frac.rstrip("0")
     return f"{whole}.{frac.ljust(2, '0')}"

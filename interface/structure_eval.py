@@ -610,6 +610,7 @@ def compute_structure_evaluation(flow: ConversationFlow, target: float | None) -
         "target": target,
         "r_d": ms.r_d,
         "r_f": ms.r_f,
+        "pnl_basis": getattr(ms, "pnl_basis", "base"),
     }
     scenarios = _gen_sc(inputs)
     smile = _build_smile(flow)

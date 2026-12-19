@@ -578,6 +578,7 @@ def build_comparator_inputs(
         "target": target,
         "r_d": market_state.r_d,
         "r_f": market_state.r_f,
+        "pnl_basis": getattr(market_state, "pnl_basis", "base"),
     }
     scenarios = generate_scenarios(trade_inputs)
     weighter = compute_family_weights(

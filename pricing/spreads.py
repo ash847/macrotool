@@ -32,6 +32,7 @@ from __future__ import annotations
 import math
 from dataclasses import dataclass
 
+from analytics.strike_resolver import strike_from_delta
 from analytics.vol_surface import SmileInterpolator
 from data.schema import CurrencySnapshot
 from pricing.black_scholes import (
@@ -41,6 +42,15 @@ from pricing.black_scholes import (
     strike_to_delta,
 )
 from pricing.forwards import rate_context_for_snapshot
+
+
+def _deltas(K: float, F: float, T: float, vol: float, premium_adjusted: bool) -> tuple[float, float]:
+    """(call delta, put delta) at K in the pair's convention (premium-adjusted: no put-call delta parity)."""
+    if not premium_adjusted:
+        return strike_to_delta(K, F, T, vol)
+    from analytics.strike_resolver import delta_at_strike
+    return (delta_at_strike(K, F, T, vol, True, premium_adjusted=True),
+            -delta_at_strike(K, F, T, vol, False, premium_adjusted=True))
 
 
 @dataclass
@@ -94,15 +104,21 @@ def price_delta_spread(
     long_vol = smile.vol_at_delta(long_delta, horizon_days)
     short_vol = smile.vol_at_delta(short_delta, horizon_days)
 
-    long_K  = delta_to_strike(long_delta,  rate_ctx.forward, T, long_vol)
-    short_K = delta_to_strike(short_delta, rate_ctx.forward, T, short_vol)
+    if smile.premium_adjusted:
+        long_K = strike_from_delta(rate_ctx.forward, long_vol, T, abs(long_delta), long_delta > 0,
+                                   premium_adjusted=True)
+        short_K = strike_from_delta(rate_ctx.forward, short_vol, T, abs(short_delta), short_delta > 0,
+                                    premium_adjusted=True)
+    else:
+        long_K  = delta_to_strike(long_delta,  rate_ctx.forward, T, long_vol)
+        short_K = delta_to_strike(short_delta, rate_ctx.forward, T, short_vol)
 
     return _build_result(
         ccy, horizon_days, T, rate_ctx,
         long_delta, short_delta,
         long_K, short_K,
         long_vol, short_vol,
-        notional,
+        notional, smile.premium_adjusted,
     )
 
 
@@ -135,8 +151,8 @@ def price_strike_spread(
     long_vol  = smile.vol_at_strike(long_strike,  rate_ctx.forward, horizon_days)
     short_vol = smile.vol_at_strike(short_strike, rate_ctx.forward, horizon_days)
 
-    long_c_delta,  long_p_delta  = strike_to_delta(long_strike,  rate_ctx.forward, T, long_vol)
-    short_c_delta, short_p_delta = strike_to_delta(short_strike, rate_ctx.forward, T, short_vol)
+    long_c_delta,  long_p_delta  = _deltas(long_strike,  rate_ctx.forward, T, long_vol, smile.premium_adjusted)
+    short_c_delta, short_p_delta = _deltas(short_strike, rate_ctx.forward, T, short_vol, smile.premium_adjusted)
 
     long_delta  = long_p_delta  if option_type == "put" else long_c_delta
     short_delta = short_p_delta if option_type == "put" else short_c_delta
@@ -146,7 +162,7 @@ def price_strike_spread(
         long_delta, short_delta,
         long_strike, short_strike,
         long_vol, short_vol,
-        notional,
+        notional, smile.premium_adjusted,
     )
 
 
@@ -166,6 +182,7 @@ def _build_result(
     long_vol: float,
     short_vol: float,
     notional: float,
+    premium_adjusted: bool = False,
 ) -> SpreadPricingResult:
     F  = rate_ctx.forward
     DF = rate_ctx.discount_factor
@@ -178,8 +195,8 @@ def _build_result(
         long_prem  = black76_call(F, long_K,  T, long_vol,  DF) * notional
         short_prem = black76_call(F, short_K, T, short_vol, DF) * notional
 
-    long_c,  long_p  = strike_to_delta(long_K,  F, T, long_vol)
-    short_c, short_p = strike_to_delta(short_K, F, T, short_vol)
+    long_c,  long_p  = _deltas(long_K,  F, T, long_vol, premium_adjusted)
+    short_c, short_p = _deltas(short_K, F, T, short_vol, premium_adjusted)
 
     net = long_prem - short_prem
 

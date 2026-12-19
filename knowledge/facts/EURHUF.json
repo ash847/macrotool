@@ -18,7 +18,7 @@
   "options": {
     "premium_currency": "EUR",
     "delta_convention": "forward_delta",
-    "premium_included_in_delta": false,
+    "premium_included_in_delta": true,
     "cut": "Contract-specific; confirm before execution",
     "smile_convention": "25D_RR_BF",
     "liquid_tenors": [

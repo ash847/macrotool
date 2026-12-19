@@ -42,6 +42,7 @@ def base_ccy_payoff_for_trade_rec(
     entry_spot: float,
     wing_ratio: float | None = None,
     resolved_contract: ResolvedContract | None = None,
+    payout_ccy: str = "base",
 ) -> PayoffFn:
     """Terminal base-ccy payoff (per 1 unit of structure notional) for one variant.
 
@@ -105,6 +106,13 @@ def base_ccy_payoff_for_trade_rec(
             - np.maximum(k2 - prices, 0.0)
             - ratio * np.maximum(prices - k3, 0.0)
         ) / prices
+
+    if structure_id == "european_digital" and payout_ccy == "quote":
+        # Quote-ccy cash-or-nothing: K quote units per unit base notional, worth K/S base units.
+        strike = strikes[0]
+        if is_call:
+            return lambda prices: np.where(prices > strike, strike / prices, 0.0)
+        return lambda prices: np.where(prices < strike, strike / prices, 0.0)
 
     if structure_id == "european_digital":
         # Base-ccy cash-or-nothing: 1.0 (100% of notional) if ITM, else 0.0.

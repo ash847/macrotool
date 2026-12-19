@@ -37,7 +37,7 @@ from analytics.product_model import (
     ResolvedLeg,
     net_rr_at_target,
 )
-from analytics.strike_resolver import otm_call_strike, otm_put_strike
+from analytics.strike_resolver import strike_from_delta
 from analytics.structure_pricer import _VolModel
 from pricing.black_scholes import black76_call, black76_put
 
@@ -200,8 +200,7 @@ def _resolve_leg(leg: Leg, F, vol, T, vol_sqrtT, vm, target) -> tuple[float, flo
     is_call = leg.right == Right.CALL
     if a.kind == AnchorKind.DELTA:
         v = vm.at_delta(a.value, is_call)
-        K = otm_call_strike(F, v, T, a.value) if is_call else otm_put_strike(F, v, T, a.value)
-        return K, v
+        return strike_from_delta(F, v, T, a.value, is_call, premium_adjusted=vm.premium_adjusted), v
     if a.kind == AnchorKind.ATMF:
         return F, vm.at_strike(F)
     if a.kind == AnchorKind.HALF_SIGMA:
@@ -362,15 +361,19 @@ def _price_constructed(structure: Structure, package: ConstructedPackage, ms: Ma
                    for leg, quote in zip(contract.legs, priced_legs)) / ms.spot
     is_zero_cost = entry_zero_cost(contract, prem_pct)
 
+    quote_basis = getattr(ms, "pnl_basis", "base") == "quote"
     payoff_pct = rr = None
     if target is not None:
         payoff_pct = entry_target_payoff(contract, target)
+        if quote_basis:   # P&L counted in the quote ccy (analytics/pnl_currency.py)
+            from analytics.pnl_currency import convert_value
+            payoff_pct = convert_value(payoff_pct, target, ms.spot, "base", "quote")
         rr = net_rr_at_target(payoff_pct, prem_pct, is_zero_cost)
 
     from analytics.expiry_breakeven import expiry_breakevens
 
     roots, zero_region = expiry_breakevens(
-        contract.expiry_terms, prem_pct,
+        contract.expiry_terms, prem_pct, quote_spot=ms.spot if quote_basis else None,
     )
     breakeven = roots[0] if roots is not None and len(roots) == 1 and not zero_region else None
 

@@ -8,7 +8,7 @@ from scipy.stats import norm
 from agentic.structure_request import parse_structure_request, to_variant_dict
 from analytics.product_pricer import build_structure, price
 from analytics.scenario_pricer import _value_variant
-from analytics.strike_resolver import otm_call_strike, otm_put_strike
+from analytics.strike_resolver import delta_at_strike, otm_call_strike, otm_put_strike, strike_from_delta
 from analytics.structure_pricer import price_variants
 from tests.test_product_model_parity import _make_ms, _surface_for
 
@@ -37,8 +37,12 @@ def test_atmf_and_true_fifty_delta_are_distinct(is_call):
     fifty_trade = price_variants(ms, "vanilla", target=target, is_call=is_call,
                                  smile=surface, variants_override=[fifty])[0]
     assert atmf_trade.strikes[0] == ms.fwd
-    assert fifty_trade.strikes[0] == pytest.approx(ms.fwd * math.exp(0.5 * ms.vol ** 2 * ms.T))
-    assert fifty_trade.strikes[0] != pytest.approx(ms.fwd)
+    # USDBRL quotes premium-adjusted deltas: the 50Δ strike has 50 delta in that convention at its own vol.
+    assert surface.premium_adjusted
+    k50 = fifty_trade.strikes[0]
+    assert delta_at_strike(k50, ms.fwd, ms.T, surface.vol_at_strike(k50, ms.fwd, 90), is_call,
+                           premium_adjusted=True) == pytest.approx(0.5, abs=1e-6)
+    assert k50 != pytest.approx(ms.fwd)
     product = price(build_structure("vanilla", atmf, is_call), ms, target=target, smile=surface)
     assert product.strikes == atmf_trade.strikes
     assert product.priced_legs[0].vol == pytest.approx(surface.vol_at_strike(ms.fwd, ms.fwd, 90))
@@ -90,8 +94,7 @@ def _steep_surface():
 def test_steep_smile_lookup_converges_even_when_iteration_budget_is_exhausted(delta, is_call, max_iter):
     surface = _steep_surface()
     vol = surface.vol_at_delta(delta if is_call else -delta, 91)
-    resolve = otm_call_strike if is_call else otm_put_strike
-    strike = resolve(52.5, vol, 91 / 365, delta)
+    strike = strike_from_delta(52.5, vol, 91 / 365, delta, is_call, premium_adjusted=surface.premium_adjusted)
     recovered = surface.vol_at_strike(strike, 52.5, 91, max_iter=max_iter)
     assert recovered == pytest.approx(vol, abs=1e-9)
 

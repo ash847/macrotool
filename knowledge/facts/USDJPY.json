@@ -20,7 +20,7 @@
   "options": {
     "premium_currency": "USD",
     "delta_convention": "forward_delta",
-    "premium_included_in_delta": false,
+    "premium_included_in_delta": true,
     "cut": "Tokyo 15:00",
     "expiry_to_settlement_lag_days": 2,
     "smile_convention": "25D_RR_BF",

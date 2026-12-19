@@ -3,7 +3,7 @@ Pydantic models for market data.
 
 The vol surface is stored as a delta-tenor grid — standard FX options convention.
 Deltas: 10DP, 25DP, ATM, 25DC, 10DC
-Tenors: 1W, 1M, 2M, 3M, 6M, 1Y
+Tenors: 1W, 1M, 2M, 3M, 6M, 9M (crypto only so far), 1Y
 
 Vol surface convention: delta labels are always expressed relative to the BASE
 currency (ccy1) in the pair. "Call" and "put" without qualification mean a call
@@ -26,8 +26,8 @@ from pydantic import BaseModel, Field, field_validator, model_validator
 
 
 DeltaLabel = Literal["10DP", "25DP", "ATM", "25DC", "10DC"]
-TenorLabel = Literal["1W", "1M", "2M", "3M", "6M", "1Y"]
-InstrumentType = Literal["NDF", "Deliverable"]
+TenorLabel = Literal["1W", "1M", "2M", "3M", "6M", "9M", "1Y"]
+InstrumentType = Literal["NDF", "Deliverable", "Cash-settled"]
 
 
 class ForwardPoint(BaseModel):
@@ -78,6 +78,13 @@ class CurrencySnapshot(BaseModel):
             raise ValueError(
                 f"{self.pair} requires a {base_ccy.lower()}_df_curve for pricing, but none was provided."
             )
+        if required_curve is None:
+            # No curve type for the base (e.g. BTC): pricing anchors on the quote currency's curve.
+            quote_ccy = self.pair[3:6]
+            if not required_curve_map.get(quote_ccy):
+                raise ValueError(
+                    f"{self.pair} has no {base_ccy} curve, so it requires a {quote_ccy.lower()}_df_curve."
+                )
         return self
 
     def get_forward(self, tenor: TenorLabel) -> ForwardPoint | None:

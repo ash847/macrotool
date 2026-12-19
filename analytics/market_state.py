@@ -44,6 +44,11 @@ class MarketState:
     # same surface rather than re-deriving it. Excluded from repr to keep logs clean.
     surface: object | None = field(default=None, repr=False, compare=False)
 
+    # Currency the trade's P&L is counted in (analytics/pnl_currency.py): "base" (ccy1, the default)
+    # or "quote" (ccy2, e.g. USD on BTCUSD). Every *_pct stays a fraction of base notional; under
+    # "quote" a payoff/mark at spot L is counted at L/spot instead of 1.
+    pnl_basis: str = "base"
+
 
 def compute_market_state(
     spot: float,
@@ -56,6 +61,7 @@ def compute_market_state(
     direction: str | None = None,
     carry_regime_cuts: list[float] | None = None,
     surface: object | None = None,
+    pnl_basis: str = "base",
 ) -> MarketState:
     """
     Compute all derived market state metrics from raw inputs.
@@ -148,4 +154,5 @@ def compute_market_state(
         put_call=put_call,
         with_carry=with_carry,
         surface=surface,
+        pnl_basis=pnl_basis,
     )
