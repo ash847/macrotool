@@ -939,6 +939,7 @@ class EngineFacade:
 
     def _evidence(self, trade: ResolvedTrade, s: _Scored, stamp: Stamp) -> StructureEvidence:
         from knowledge_engine.payoff_profile import payoff_profile, render_payoff
+        from v2.service.rounding import level_decimals
 
         v, n = s.variant, s.notional
         legs = _legs(s, trade)
@@ -974,9 +975,9 @@ class EngineFacade:
             evidence_id=evidence_id, context_id=stamp.context_id, context_version=stamp.context_version,
             pricing_key=stamp.pricing_key,
             family=public_family(s.family),
-            family_name=(" ".join(tidy_label(s.label).split()[:2]) if s.family == "ratio_spread"
+            family_name=(" ".join(tidy_label(s.label, level_decimals(trade.pair)).split()[:2]) if s.family == "ratio_spread"
                          else _family_name(s.family)),   # "1x3 spread", whichever route named it
-            label=tidy_label(s.label), legs=legs, barrier=v.barrier,
+            label=tidy_label(s.label, level_decimals(trade.pair)), legs=legs, barrier=v.barrier,
             premium=money(v.net_premium_pct), premium_pct=_rep_pct(trade, v.net_premium_pct, k_ref),
             quoted_premium_pct=s.spec.quoted_premium_pct if s.spec else None,
             is_zero_cost=v.is_zero_cost,
@@ -1053,14 +1054,18 @@ def direction_in_words(pair: str, direction: str) -> str:
 
 
 def settlement(pair: str) -> str:
-    """'ndf' for a non-deliverable pair (its facts file says instrument_type NDF), else 'deliverable'."""
+    """'ndf' for a non-deliverable pair (its facts file says instrument_type NDF), 'cash_settled' for one settled
+    in cash without being an NDF (crypto), else 'deliverable'."""
     from knowledge_engine.loader import load_convention_facts
 
     try:
         facts = load_convention_facts(pair)
     except Exception:  # noqa: BLE001 — a pair without a facts file is priced as deliverable
         return "deliverable"
-    return "ndf" if str(facts.get("instrument_type", "")).upper() == "NDF" or "ndf" in facts else "deliverable"
+    kind = str(facts.get("instrument_type", "")).upper()
+    if kind == "NDF" or "ndf" in facts:
+        return "ndf"
+    return "cash_settled" if kind == "CASH-SETTLED" else "deliverable"
 
 
 def carry_direction(forward: float, spot: float) -> str | None:
@@ -1210,7 +1215,8 @@ def giveback_exclusion_reason(trade: ResolvedTrade, family: str, variant) -> str
         payoff = base_ccy_payoff_for_trade_rec(
             family, strikes=list(variant.strikes), barrier=variant.barrier, is_call=trade.is_call,
             entry_spot=ms.spot, wing_ratio=getattr(variant, "wing_ratio", None),
-            resolved_contract=getattr(variant, "resolved_contract", None))
+            resolved_contract=getattr(variant, "resolved_contract", None),
+            payout_ccy=getattr(variant, "payout_ccy", "base"))
         ok = keeps_gains_beyond(payoff, trade.setup.target, ms.vol * ms.T ** 0.5, trade.is_call)
     except Exception:  # noqa: BLE001 — an unbuildable payoff is not evidence against the structure
         return None
@@ -1231,12 +1237,16 @@ _RATIO = re.compile(r"\b1x(\d+)\.0\b")
 _STRIKE = re.compile(r"(?<![\w.~+-])(\d+(?:\.\d+)?)(?![\w.%Δσ])")
 
 
-def tidy_label(label: str) -> str:
+def tidy_label(label: str, decimals: int = 2) -> str:
     """Desk-style label whichever route built it: "1x3.0 spread 5.45/5.6" → "1x3 spread 5.45/5.60". Bare strikes
-    keep at least two decimals; ratios, deltas (25Δ), σ offsets, premiums (10%) and family names are untouched."""
+    keep at least two decimals, or the pair's own quoting precision when that is fewer (BTCUSD whole dollars,
+    ETHUSD one decimal); ratios, deltas (25Δ), σ offsets, premiums (10%) and family names are untouched."""
+    pad = min(2, decimals)
+
     def strike(m):
         whole, _, frac = m.group(1).partition(".")
-        return f"{whole}.{frac.ljust(2, '0')}"
+        frac = frac.ljust(pad, "0")
+        return f"{whole}.{frac}" if frac else whole
     label = _RATIO.sub(r"1x\1", label)
     head, sep, rest = label.partition(" ")
     return head + sep + _STRIKE.sub(strike, rest)

@@ -829,7 +829,8 @@ def _summary(trade: ResolvedTrade) -> str:
               + {"default": " (the default; ask for a different ratio to change it)", "stated": " (your ratio)",
                  "loss_budget": " (from your loss amount)"}[trade.target_rr_source])
     today = trade.market_fields["today"]
-    ndf = (f" {rv.pair} is non-deliverable: its NDF is the outright forward." if rv.settlement == "ndf" else "")
+    ndf = {"ndf": f" {rv.pair} is non-deliverable: its NDF is the outright forward.",
+           "cash_settled": f" {rv.pair} options are cash-settled in {rv.pair[3:]}."}.get(rv.settlement, "")
     return (f"{rv.pair} {move}" + (f" ({words})" if words else "")
             + f" {target} by {rv.expiry:%d %b %Y} ({rv.horizon_days} days from today, "
             f"{today:%d %b %Y}), priced with {rv.option_side}s against the forward.{ndf} "

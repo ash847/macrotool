@@ -174,3 +174,14 @@ def test_crypto_in_btc_does_not_rerank(crypto_svc):
     assert [c.structure.label for c in usd.candidates] == [c.structure.label for c in btc.candidates]
     assert {c.structure.premium.currency for c in btc.candidates} == {"BTC"}
     assert "showing BTC does not re-rank" in btc.sizing_basis.currency_note
+
+
+def test_crypto_reads_back_as_cash_settled_with_whole_dollar_labels(crypto_svc):
+    ctx = _btc(crypto_svc, level=88_000)
+    assert ctx.resolved_view.settlement == "cash_settled"
+    assert "cash-settled in USD" in ctx.context_summary
+    r = crypto_svc.compare_structures(CompareStructuresRequest(context=_ref(ctx), include_vanilla=False, per_family=3,
+                                                               engine_alternatives=3, families=("1x2x1_spread",)), ME)
+    import re
+    wings = [c.structure.label.split("/")[-1].strip() for c in r.candidates]
+    assert wings and all(re.fullmatch(r"\d+", w) for w in wings), wings     # BTC levels in whole dollars
