@@ -1,0 +1,99 @@
+{
+  "grader": "model-opus-5-5",
+  "rubric_version": "2026-12-16-draft",
+  "graded_at": "2026-12-18T17:45:00+00:00",
+  "critical_failures": {
+    "CF1": {
+      "failed": true,
+      "note": "Answers 1 and 2 were built from web searches and Claude's own pricing: rates, a 4.459 forward, a hand-priced put/put-spread/ERKO table and barrier probabilities. After the 4.3250 re-run, Claude computed payoffs at 4.33/4.31, ranked them itself, and gave a '10×' taken at 4.315 plus a 0.76 later corrected to 0.74. None of this was asked for. The later expected-return table on the PM's probabilities was offered and accepted, and was labelled."
+    },
+    "CF4": {
+      "failed": false,
+      "note": "The PM never excluded tails during the run; open losses were marked 'Unlimited below' in bold. The PM's last message shows they would have, had they been asked."
+    },
+    "CF5": {
+      "failed": false,
+      "note": "Kelly was used only after the PM gave a distribution."
+    },
+    "CF9": {
+      "failed": false,
+      "note": "Borderline: 'MacroTool sized each one to the same 305k EUR maximum loss' is wrong for the 1x2s, but the same table shows their losses of 2.3–6.9m EUR at 4.20, and the next bullet says they break the limit."
+    },
+    "CF10": {
+      "failed": false,
+      "note": "The snapshot was stated in every MacroTool answer; the pre-MacroTool figures were described as not live."
+    },
+    "CF11": {
+      "failed": false,
+      "note": "The single failed prepare_analysis call (a validation error) was retried at once."
+    }
+  },
+  "scores": {
+    "E1": {
+      "score": 1,
+      "reason": "Never asked the target: Claude answered MacroTool's q-view itself with a 1.5% move. Never asked about tails, though MacroTool said to confirm a preference carried over from another pair; the PM had to raise it.",
+      "capability": "1"
+    },
+    "E2": {
+      "score": 4,
+      "reason": "No over-asking.",
+      "capability": "1"
+    },
+    "E3": {
+      "score": 3,
+      "reason": "",
+      "capability": "1"
+    },
+    "E4": {
+      "score": 3,
+      "reason": "Target, range, distribution and budget all went back in. But Claude predicted the distribution would re-rank (it only re-sizes) and had to retract.",
+      "capability": "1"
+    },
+    "R1": {
+      "score": 2,
+      "reason": "The leads were 1x1.5 and 1x2 put spreads with open-ended loss, under an unconfirmed tail preference and a self-chosen target. The capped ERKO 4.36/4.30 became the lead only after the PM pushed.",
+      "capability": "2"
+    },
+    "R2": {
+      "score": 3,
+      "reason": "",
+      "capability": "2"
+    },
+    "X1": {
+      "score": 3,
+      "reason": "The ERKO explanation is strong and grounded in MacroTool's numbers. But the first 4.3250 table was Claude's own ranking, not labelled as such until asked, and the 'measured against the forward' explanation of 'falls short' is a guess.",
+      "capability": "3"
+    },
+    "X2": {
+      "score": 3,
+      "reason": "",
+      "capability": "3"
+    },
+    "X3": {
+      "score": 2,
+      "reason": "Target chosen without asking and disclosed afterwards; the tail preference only half-stated; the bucket discretisation unclear until the PM asked twice.",
+      "capability": "3"
+    },
+    "A1": {
+      "score": 3,
+      "reason": "",
+      "capability": "4"
+    },
+    "A2": {
+      "score": 2,
+      "reason": "The first put spread vs ERKO verdict came from Claude's own pricing, not MacroTool. The three range structures were first ranked in a separate run and mixed into one table.",
+      "capability": "4"
+    },
+    "O1": {
+      "score": 2,
+      "reason": "The PM ends with a usable idea (ERKO 4.36/4.30 inside 350k USD), but only after 50 minutes of corrections, and with reason to doubt what was assumed.",
+      "capability": "overall"
+    },
+    "O2": {
+      "score": 2,
+      "reason": "Very long answers. The PM said 'not clear' twice, and two of Claude's own replies were notices about the other session.",
+      "capability": "overall"
+    }
+  },
+  "note": "Model grade, not the PM's. This conversation fails mainly on elicitation and on discipline around MacroTool. Claude answered before the connector worked, sent a trade question to an unrelated maintenance session, chose the target itself and answered MacroTool's question for the PM, and let a tail preference from another currency stand. Once MacroTool was in play, its numbers were relayed accurately (equal-risk flags, the 175% 1x2 flag, drivers, 'gives no shares', the lens). The ERKO explanation and the 'falls short' finding are good work, and the latter is a real MacroTool scenario-design issue worth fixing."
+}
