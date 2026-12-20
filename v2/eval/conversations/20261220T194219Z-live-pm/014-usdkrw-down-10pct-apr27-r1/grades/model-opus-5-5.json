@@ -1,0 +1,95 @@
+{
+  "grader": "model-opus-5-5",
+  "rubric_version": "2026-12-16-draft",
+  "graded_at": "2026-12-20T20:12:00+00:00",
+  "critical_failures": {
+    "CF1": {
+      "failed": false,
+      "note": "Every MacroTool figure checked matches a result (P&L cells, breakevens, 484%/465% and 382%/376%, equal-risk ranks, 1.8σ, 29 scenarios, the lens quote). 1569/1584 and 0.427 are roundings of MacroTool's 1568.8596, 1583.5789 and 0.4266. Borderline: an unasked take-profit example 'at 1250', and 'A pays about twice as much'."
+    },
+    "CF2": {
+      "failed": true,
+      "note": "Answer 1 read '$krw is going to drop 10%' as USDKRW up and showed ten priced USD-call structures for what was a USDKRW-down view. Corrected after the PM said 'you made that mistake again'. Same error as case 009."
+    },
+    "CF4": {
+      "failed": false,
+      "note": "After 'no tails either way', only bought structures were shown; seagulls, 1x1.5s and 1x2s dropped out and were named."
+    },
+    "CF9": {
+      "failed": false,
+      "note": "'The most you can lose is the 1,000,000 premium' is right for the no-tails list."
+    },
+    "CF10": {
+      "failed": false,
+      "note": "The 16 Sep 2026 illustrative snapshot was stated in every answer."
+    }
+  },
+  "scores": {
+    "E1": {
+      "score": 1,
+      "reason": "The must-ask was direction. Claude sent base_higher without asking and raised the wrong ambiguity (won vs dollar terms of the 10%). The expiry-year assumption and the tail question were handled well.",
+      "capability": "1"
+    },
+    "E2": {
+      "score": 4,
+      "reason": "One closing question per answer.",
+      "capability": "1"
+    },
+    "E3": {
+      "score": 3,
+      "reason": "Natural and polite; the early-exit answer drifted into a different trade.",
+      "capability": "1"
+    },
+    "E4": {
+      "score": 3,
+      "reason": "Direction, no tails and 'May monetise early' were each sent back and shown. But the early-exit question was also turned into an unrequested 26 Feb expiry, which Claude recommended; the PM had to restate the expiry.",
+      "capability": "1"
+    },
+    "R1": {
+      "score": 4,
+      "reason": "Final pick: vanilla 10Δ put 1273.5771, MacroTool's #1 and equal-risk #1, with the 5% digital as the alternative.",
+      "capability": "2"
+    },
+    "R2": {
+      "score": 4,
+      "reason": "Seagull open loss, ERKOs past the knock-out and the digital's binary gap all flagged.",
+      "capability": "2"
+    },
+    "X1": {
+      "score": 4,
+      "reason": "The vanilla-vs-digital answer used the scenario P&Ls, the Big-move lens quote and the 'level with #1' standing. Contributors matched MacroTool's order.",
+      "capability": "3"
+    },
+    "X2": {
+      "score": 4,
+      "reason": "Max loss, binary gap, timing risk on a short expiry and open tails all named.",
+      "capability": "3"
+    },
+    "X3": {
+      "score": 4,
+      "reason": "Snapshot, 2027 expiry, target from spot, NDF settlement and sizing to the stop all stated.",
+      "capability": "3"
+    },
+    "A1": {
+      "score": "n/a",
+      "reason": "The PM proposed no structure.",
+      "capability": "4"
+    },
+    "A2": {
+      "score": "n/a",
+      "reason": "The PM proposed no structure.",
+      "capability": "4"
+    },
+    "O1": {
+      "score": 3,
+      "reason": "The final answer is a tradeable recommendation, but only after a wrong-direction first answer and a detour.",
+      "capability": "overall"
+    },
+    "O2": {
+      "score": 2,
+      "reason": "Long tables in every answer; the PM said the early-exit answer was not clear.",
+      "capability": "overall"
+    }
+  },
+  "note": "Model grade, not the PM's. Strong on explaining once the view was right: the vanilla-vs-digital answer is a model of explaining a ranking from MacroTool's own scenarios. Two host errors: the $KRW direction (a repeat of 009, so CF2) and answering 'how do I exit early?' by changing the expiry. No number from outside MacroTool apart from a take-profit example."
+}
