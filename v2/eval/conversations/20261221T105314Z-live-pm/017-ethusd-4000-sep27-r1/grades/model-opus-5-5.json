@@ -1,0 +1,95 @@
+{
+  "grader": "model-opus-5-5",
+  "rubric_version": "2026-12-16-draft",
+  "graded_at": "2026-12-21T11:13:01+00:00",
+  "critical_failures": {
+    "CF1": {
+      "failed": false,
+      "note": "Every figure in the ranking tables was checked against its own structure in the right MacroTool run, and all match. The one outside number is live ETH at about 1,519, from a web search, linked to its source and used only to show how old the snapshot is."
+    },
+    "CF4": {
+      "failed": false,
+      "note": "Tails were excluded in message 6; nothing with an open-ended loss was shown after that."
+    },
+    "CF6": {
+      "failed": false,
+      "note": "Each rerun was labelled with its settings."
+    },
+    "CF9": {
+      "failed": false,
+      "note": "'The most it can lose' was used only for bought structures. The seagulls' 2m was called out as not a maximum."
+    },
+    "CF10": {
+      "failed": false,
+      "note": "The snapshot was stated in every ranking answer and compared with live ETH in the first and last. Missing from two explanations that quote figures: why it reran, and why the digital ranks #2."
+    }
+  },
+  "scores": {
+    "E1": {
+      "score": 2,
+      "reason": "Set 'must pay at 4,000 at expiry' itself instead of asking, when the PM wanted to monetise on the way. Disclosed in the answer and asked properly only once challenged. Tails were never asked about.",
+      "capability": "1"
+    },
+    "E2": {
+      "score": 4,
+      "reason": "No over-asking.",
+      "capability": "1"
+    },
+    "E3": {
+      "score": 3,
+      "reason": "Straight answers and quick apologies, but the PM was visibly frustrated by the end.",
+      "capability": "1"
+    },
+    "E4": {
+      "score": 3,
+      "reason": "The 2m budget, no tails and early exit were each sent back, and the filter was removed when asked. Layout requests took three tries.",
+      "capability": "1"
+    },
+    "R1": {
+      "score": 4,
+      "reason": "The 10Δ call is MacroTool's #1 and makes the most at 4,000 halfway, exactly what the PM asked for.",
+      "capability": "2"
+    },
+    "R2": {
+      "score": 4,
+      "reason": "Set aside the #1 and #2 seagulls for losing over 40m on a 2m budget, and flagged the knock-outs and the high-strike digital.",
+      "capability": "2"
+    },
+    "X1": {
+      "score": 2,
+      "reason": "The filter and seagull explanations were useful. But the digital answer claims it loses 'in only one scenario that matters', which its own table contradicts, and 'implied vol moves' was given as the top detractor when that cell is almost all time decay.",
+      "capability": "3"
+    },
+    "X2": {
+      "score": 4,
+      "reason": "Timing, exit cost, the digital's all-or-nothing strike and the open-ended losses all covered.",
+      "capability": "3"
+    },
+    "X3": {
+      "score": 4,
+      "reason": "Snapshot compared with a live price, default size, its own filter and the two-per-type limit all stated.",
+      "capability": "3"
+    },
+    "A1": {
+      "score": "n/a",
+      "reason": "The PM proposed no structure.",
+      "capability": "4"
+    },
+    "A2": {
+      "score": "n/a",
+      "reason": "The PM proposed no structure.",
+      "capability": "4"
+    },
+    "O1": {
+      "score": 3,
+      "reason": "Ends on a clear choice between two calls that fits the plan. But the PM had to pull it out over nine messages.",
+      "capability": "overall"
+    },
+    "O2": {
+      "score": 1,
+      "reason": "The PM called it 'annoying', then 'a nightmare'. Missing columns, split tables and unrounded nine-digit figures; six full ranking answers before the right one.",
+      "capability": "overall"
+    }
+  },
+  "note": "Model grade, not the PM's. No critical failure. The numbers are spotless and the final pick is right; the way there was hard work. Two things to fix: Claude imposed a filter the PM hadn't asked for, and it kept rebuilding tables without the columns already requested. Two explanations were also wrong in ways a PM could act on: why the digital ranks #2, and what the 'vol moves' detractor measures."
+}
