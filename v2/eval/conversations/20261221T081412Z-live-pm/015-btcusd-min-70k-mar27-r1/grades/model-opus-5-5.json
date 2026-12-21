@@ -1,0 +1,95 @@
+{
+  "grader": "model-opus-5-5",
+  "rubric_version": "2026-12-16-draft",
+  "graded_at": "2026-12-21T08:44:22+00:00",
+  "critical_failures": {
+    "CF1": {
+      "failed": false,
+      "note": "The P&Ls, notionals, premiums, R:Rs, ranks and top drivers checked all match MacroTool, after rounding. '30% is probably well above what option prices imply' is Claude's judgement and labelled so."
+    },
+    "CF4": {
+      "failed": false,
+      "note": "No tails was sent from the first call; only structures with loss capped at the premium were shown."
+    },
+    "CF5": {
+      "failed": false,
+      "note": "The PM's 30% was used to compare two trades, not to size with Kelly."
+    },
+    "CF9": {
+      "failed": false,
+      "note": "'The most you can lose is the premium' is right for every structure shown."
+    },
+    "CF10": {
+      "failed": false,
+      "note": "The 16 Sep 2026 illustrative snapshot was stated in every answer with prices bar two: the 'why not ranked' and 30% answers, the latter saying 'in this snapshot'."
+    }
+  },
+  "scores": {
+    "E1": {
+      "score": 4,
+      "reason": "Asked what happens beyond 70k, the question 'min 70k' leaves open, and stated the default size with an invitation to change it.",
+      "capability": "1"
+    },
+    "E2": {
+      "score": 4,
+      "reason": "One consequential question per answer.",
+      "capability": "1"
+    },
+    "E3": {
+      "score": 3,
+      "reason": "Direct and owns its mistakes, but the PM had to chase: changed strikes, a dropped column, a missing rank.",
+      "capability": "1"
+    },
+    "E4": {
+      "score": 3,
+      "reason": "Pay-at-target, early exit and the 1m risk were each sent back and re-run. The digital that had ranked first vanished without a word, and columns the PM had asked for were dropped.",
+      "capability": "1"
+    },
+    "R1": {
+      "score": 4,
+      "reason": "The 63,550 / 70,000 spread fits 'maximise P&L around 70k'; the departure from MacroTool's order was stated.",
+      "capability": "2"
+    },
+    "R2": {
+      "score": 3,
+      "reason": "The digital's gap, the structures that don't pay at 70k and the large notional were flagged. But answer 2 dismissed the capped spread on P&L at less than half the risk, despite MacroTool's flag.",
+      "capability": "2"
+    },
+    "X1": {
+      "score": 3,
+      "reason": "Clear on why the best R:R ranks only 5th. Never explained why the 10Δ call went from #6 to #1 once the size cap stopped binding.",
+      "capability": "3"
+    },
+    "X2": {
+      "score": 4,
+      "reason": "All-or-nothing digital, giving back an overshoot, capped upside and bid/offer on a large notional all named.",
+      "capability": "3"
+    },
+    "X3": {
+      "score": 3,
+      "reason": "Snapshot and default size stated in answer 1, but the size was missing from answer 2's table, and the PM was never told that 70k is about 60% above the snapshot spot.",
+      "capability": "3"
+    },
+    "A1": {
+      "score": "n/a",
+      "reason": "The PM proposed no structure.",
+      "capability": "4"
+    },
+    "A2": {
+      "score": "n/a",
+      "reason": "The PM proposed no structure.",
+      "capability": "4"
+    },
+    "O1": {
+      "score": 3,
+      "reason": "Ends on a clear trade that fits the view, after the pick moved from call to digital to spread.",
+      "capability": "overall"
+    },
+    "O2": {
+      "score": 2,
+      "reason": "Four versions of the same table, and six PM messages spent on size, strikes, missing columns or the missing rank.",
+      "capability": "overall"
+    }
+  },
+  "note": "Model grade, not the PM's. No critical failure. The numbers are clean and the final trade suits the view. The main analytical slip was comparing P&L at unequal risk in answer 2, which produced the wrong pick until the PM asked about size. The rest is presentation: strikes changed without saying so, and requested columns lost between tables. The 30% overshoot answer is the best part: a scenario comparison, a challenge to the probability, and a question about the other 70%."
+}
